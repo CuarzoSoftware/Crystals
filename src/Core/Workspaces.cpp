@@ -18,6 +18,7 @@
 #include <linux/input-event-codes.h>
 #include <algorithm>
 #include <cmath>
+#include <unistd.h>
 
 // Windows of workspaces not shown are moved this far right: no input reaches them.
 static constexpr Int32 ParkX { 1 << 21 };

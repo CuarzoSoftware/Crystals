@@ -31,6 +31,7 @@
 #include <linux/input-event-codes.h>
 #include <algorithm>
 #include <cmath>
+#include <unistd.h>
 
 static std::unique_ptr<Expose> s_expose;
 

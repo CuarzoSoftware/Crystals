@@ -29,6 +29,29 @@ static LOutput *s_renderingOutput { nullptr };
 static UInt32 s_nextDesktopId { 1 };
 static Workspaces *s_swiping { nullptr };
 
+// The highest window of @p root's family (its child windows and theirs, also those of other apps
+// through xdg-foreign, e.g. a portal's file chooser): the one to activate instead of @p root.
+// Children are stacked above their parents, so it's the first one found from the top.
+static ToplevelRole *TopmostOfFamily(ToplevelRole *root) noexcept
+{
+    const auto &layers { compositor()->layers() };
+
+    for (Int32 layer = Int32(layers.size()) - 1; layer >= 0; layer--)
+        for (auto it = layers[layer].rbegin(); it != layers[layer].rend(); it++)
+        {
+            LSurface *s { *it };
+            auto *toplevel { static_cast<ToplevelRole*>(s->toplevel()) };
+
+            if (toplevel == root)
+                return root;
+
+            if (toplevel && s->parent() && s->mapped() && !toplevel->isMinimized() && s->topmostParent() == root->surface())
+                return toplevel;
+        }
+
+    return root;
+}
+
 static Workspaces *Existing(const LOutput *output) noexcept
 {
     return output ? static_cast<const Output*>(output)->workspaces.get() : nullptr;
@@ -557,7 +580,10 @@ void Workspaces::activateCurrent(ToplevelRole *preferred) noexcept
         return;
     }
 
+    // The whole family comes to the front (raising a child raises its topmost parent), the highest
+    // child (or grandchild...) of the window activated, if it has any
     target->surface()->raise();
+    target = TopmostOfFamily(target);
 
     if (!target->isActivated() || !target->pendingConfiguration().windowState.has(CZWinActivated))
         target->configureState(target->pendingConfiguration().windowState | CZWinActivated);
@@ -1021,6 +1047,12 @@ void Workspaces::updateDeskImage() noexcept
             space->deskImage->setImage(image);
             space->deskImage->addDamage(AK_IRECT_INF);
         }
+}
+
+void Workspaces::ActivateTopmost(LOutput *output) noexcept
+{
+    if (Workspaces *ws { output ? Of(output) : nullptr })
+        ws->activateCurrent();
 }
 
 void Workspaces::Removed(ToplevelRole &toplevel) noexcept

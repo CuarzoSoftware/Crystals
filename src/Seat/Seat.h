@@ -3,6 +3,7 @@
 
 #include <Core/Types.h>
 #include <Louvre/Seat/LSeat.h>
+#include <Core/CZTimer.h>
 
 struct libinput_device;
 
@@ -41,6 +42,12 @@ public:
     /// Popups first: they're drawn above everything (see Scene).
     LSurface *surfaceAt(SkIPoint point) const noexcept override;
     CZLogger log;
+
+private:
+    // The active window was closed: the topmost one left in the workspace shown there is activated,
+    // once it's gone (see activeToplevelChanged())
+    CZTimer m_activateTimer;
+    LOutput *m_activateOutput { nullptr };
 };
 
 #endif // SEAT_H

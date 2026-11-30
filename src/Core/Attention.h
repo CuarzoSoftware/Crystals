@@ -55,7 +55,15 @@ public:
     static bool ConsumeUserLaunch(const std::string &appId) noexcept;
 };
 
-/// Marks the activations asked by apps (xdg-activation tokens), see Attention.
+/**
+ * @brief Marks the activations asked by apps (xdg-activation tokens), see Attention.
+ *
+ * Tokens created by the shell (Firmament's top bar, Shelf's dock) are honored even if the shell no
+ * longer has the pointer/keyboard focus when an app uses them: e.g. Firmament forwards a click on
+ * an app's menu item along with a token, and by the time the app shows the window it opens (a
+ * dialog, its About window...), the menu is closed and the pointer is over the app. Louvre already
+ * checked, when the token was created, that it came from a user event on the shell.
+ */
 class ActivationTokenManager final : public LActivationTokenManager
 {
 public:

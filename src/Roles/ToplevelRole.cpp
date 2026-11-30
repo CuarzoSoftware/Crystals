@@ -482,8 +482,17 @@ void ToplevelRole::minimizedChanged()
         moveSession().stop();
         resizeSession().stop();
     }
-    else if (pendingConfiguration().windowState.has(CZWinActivated) && seat()->activeToplevel() != this)
-        configureState(pendingConfiguration().windowState & ~CZWinActivated);
+    else
+    {
+        // Restored: it's the active window again, above the others. If another one became the active
+        // one meanwhile, it's told it was deactivated and activated again (sent as one
+        // configuration): once acked it takes over like any other activation.
+        if (pendingConfiguration().windowState.has(CZWinActivated) && seat()->activeToplevel() != this)
+            configureState(pendingConfiguration().windowState & ~CZWinActivated);
+
+        configureState(pendingConfiguration().windowState | CZWinActivated);
+        surface()->raise();
+    }
 
     auto *surf { static_cast<Surface*>(surface()) };
 

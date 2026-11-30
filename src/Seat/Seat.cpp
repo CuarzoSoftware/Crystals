@@ -35,12 +35,42 @@
 Seat::Seat(const void *params) noexcept : LSeat(params)
 {
     log = Log.newWithContext("Seat");
+
+    m_activateTimer.setCallback([this](CZTimer *){
+        LOutput *output { m_activateOutput };
+        m_activateOutput = nullptr;
+
+        // Another window took over meanwhile, or the output is gone
+        if (activeToplevel() || std::find(compositor()->outputs().begin(), compositor()->outputs().end(), output) == compositor()->outputs().end())
+            return;
+
+        Workspaces::ActivateTopmost(output);
+    });
 }
 
 void Seat::activeToplevelChanged(LToplevelRole *prev) noexcept
 {
     if (prev)
         prev->surface()->backgroundBlur()->configureState(LBackgroundBlur::Disabled);
+
+    // The active window was closed (unmapped, or destroyed: prev is gone then), not just deactivated
+    // (e.g. the desktop was clicked): the one behind it in its workspace takes over, or the topmost
+    // one of the workspace shown instead if it was a fullscreen window's (see Workspaces::Sync()).
+    // Once it's really gone (it may still be mapped now).
+    if (!activeToplevel() && (!prev || !prev->surface() || !prev->surface()->mapped()))
+    {
+        LOutput *output { nullptr };
+
+        if (prev && prev->surface())
+            if (Workspaces *ws { Workspaces::Find(prev->surface()) })
+                output = &ws->output();
+
+        if (!output)
+            output = cursor()->output();
+
+        m_activateOutput = output;
+        m_activateTimer.start(0);
+    }
 
     if (activeToplevel())
     {

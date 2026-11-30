@@ -12,6 +12,12 @@
 #include <Louvre/Seat/LSeat.h>
 #include <Louvre/Cursor/LCursor.h>
 #include <Louvre/Roles/LSurface.h>
+#include <Louvre/Roles/LToplevelRole.h>
+#include <Louvre/Manager/LActivationToken.h>
+#include <Louvre/Manager/LSessionLockManager.h>
+#include <Louvre/Seat/LKeyboard.h>
+#include <Louvre/LCompositor.h>
+#include <Core/Crystals.h>
 
 static bool s_activatingByToken { false };
 
@@ -123,8 +129,35 @@ void Attention::Request(ToplevelRole &toplevel) noexcept
     ShellBus::EmitAppAttention(toplevel.appId());
 }
 
+// Whether @p client has a shell surface (see Crystals::IsShell()): the top bar or the dock.
+static bool IsShellClient(const LClient *client) noexcept
+{
+    if (!client)
+        return false;
+
+    for (LSurface *s : compositor()->surfaces())
+        if (s->client() == client && Crystals::IsShell(s))
+            return true;
+
+    return false;
+}
+
 void ActivationTokenManager::activateSurfaceRequest(LSurface *surface)
 {
+    // A token the shell got for a click on it (e.g. a menu item of the app in the top bar): the
+    // user asked for it, so no attention request (the user may be elsewhere by now, see above).
+    if (IsShellClient(token()->creator()) && sessionLockManager()->state() == LSessionLockManager::Unlocked)
+    {
+        if (surface->toplevel())
+            surface->toplevel()->activateRequest();
+        else
+            seat()->keyboard()->setFocus(surface);
+
+        token()->destroy();
+        destroyTokensOlderThanMs(10000);
+        return;
+    }
+
     // Louvre's checks (a recent user event of the app asking), then ToplevelRole::activateRequest()
     s_activatingByToken = true;
     LActivationTokenManager::activateSurfaceRequest(surface);

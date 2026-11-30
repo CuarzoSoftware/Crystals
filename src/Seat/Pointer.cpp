@@ -237,8 +237,11 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
     else if (e.pressed && focus() && GetCompositor()->deskActive())
     {
         // Back to a window that may still count as activated (its deactivation not acked yet):
-        // activate it again explicitly.
-        LSurface *surface { focus()->parent() ? focus()->topmostParent() : focus() };
+        // activate it again explicitly. The closest one (a popup's window, not its parent's: e.g.
+        // a portal's file chooser over another app's window)
+        LSurface *surface { focus() };
+        while (!surface->toplevel() && surface->parent())
+            surface = surface->parent();
 
         if (auto *toplevel { surface->toplevel() })
         {

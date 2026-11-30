@@ -79,9 +79,13 @@ void Keyboard::focusChanged()
         return;
     }
 
+    // A popup (e.g. a menu) took the keyboard: its window stays activated. The closest window above
+    // it, not the topmost one: a window can be the child of another app's (e.g. a portal's file
+    // chooser over the app that opened it), which must not be activated instead
     if (!focus() || focus()->toplevel()) return;
-    auto *parent { focus()->topmostParent() };
-    if (!parent || !parent->toplevel()) return;
+    LSurface *parent { focus()->parent() };
+    while (parent && !parent->toplevel()) parent = parent->parent();
+    if (!parent) return;
     auto *tl { parent->toplevel() };
     tl->configureState(tl->pendingConfiguration().windowState | CZWinActivated);
 }

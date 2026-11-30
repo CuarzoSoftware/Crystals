@@ -108,6 +108,10 @@ public:
     /// once mapped, see Surface::mappingChanged()).
     static void Reveal(ToplevelRole &toplevel) noexcept;
 
+    /// Activates (and raises) the window of the workspace @p output shows: its fullscreen one, or the
+    /// topmost one of the desktop (none: the desktop itself). E.g. the active window was closed.
+    static void ActivateTopmost(LOutput *output) noexcept;
+
     /// Tells the dock again whether each output shows a fullscreen window's workspace (see ShellBus).
     static void NotifyFullscreenAll() noexcept;
 

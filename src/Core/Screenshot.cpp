@@ -182,6 +182,12 @@ void Screenshot::Take() noexcept
         o->repaint();
 }
 
+bool Screenshot::Pending(Output &output) noexcept
+{
+    std::lock_guard lock { s_mutex };
+    return s_pending.contains(&output);
+}
+
 void Screenshot::Capture(Output &output) noexcept
 {
     std::string base;

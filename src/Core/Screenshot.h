@@ -23,6 +23,9 @@ namespace Screenshot
 
     /// Called by Output::paintGL() once the frame is rendered: saves it if requested.
     void Capture(Output &output) noexcept;
+
+    /// Whether @p output's next frame is captured (it must be painted, see Output::paintGL()).
+    bool Pending(Output &output) noexcept;
 }
 
 #endif // SCREENSHOT_H

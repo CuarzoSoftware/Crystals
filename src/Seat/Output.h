@@ -61,7 +61,42 @@ public:
 
     /// Black while its shell catches up with a new size (see resizeGL()).
     std::unique_ptr<ResizeBlackout> blackout;
+    /// Frames without trying direct scanout after it failed (see paintGL()).
+    static constexpr UInt32 ScanoutCooldownFrames { 60 };
+
+    /// Auto-hidden shell panels (layer surfaces: the dock, top bars) leave a strip on the screen edge
+    /// to be revealed with the pointer: up to this thick (points), it doesn't prevent direct scanout.
+    /// The dock leaves 2 points, but with fractional sizes at scale 2 its edge lands on half points and
+    /// the strip measures up to 4: some margin for rounding at any scale.
+    static constexpr Int32 ScanoutPanelEdgeTolerance { 6 };
+
+    /// CZ_CRYSTALS_SCANOUT_DRY_RUN=1: every check runs (also nested), the result is logged, but frames
+    /// are always painted (debugging).
+    static bool ScanoutDryRun() noexcept;
+
 private:
+    /* Direct scanout: a fullscreen window with nothing drawn on top is presented directly (see paintGL()) */
+
+    // The fullscreen window's surface if it may be presented directly this frame (cheap checks, before rendering)
+    Surface *scanoutCandidate() noexcept;
+
+    // Logs (once per change) why a fullscreen window isn't presented directly (empty: it may be)
+    void logScanoutBlocker(std::string_view reason) noexcept;
+    std::string m_scanoutBlocker;
+
+    // Whether nothing visible is drawn on top of @p surface on this output (once the scene is laid out)
+    // @reason: why not (for logs)
+    bool nothingAbove(Surface &surface, std::string *reason = nullptr) const noexcept;
+
+    // Clients allocate buffers this output can present directly while fullscreen on it
+    void updateScanoutFeedback() noexcept;
+
+    CZWeak<LSurface> m_scanoutFeedbackSurface;
+    UInt32 m_scanoutCooldown { 0 };
+    LScanoutResult m_lastScanoutResult { LScanoutResult::Unsupported };
+    std::string m_lastScanoutMessage; // Logged on changes
+    bool m_scanoutTried { false };
+
     SkIRect m_lastRect {}; // See resizeGL()
     CZTransform m_lastTransform { CZTransform::Normal }; // See paintGL()
 };

@@ -1,8 +1,13 @@
 #include <Core/Crystals.h>
 #include <LLauncher.h>
+#include <Core/GraphicsSettings.h>
 
 int main(void)
 {
+    // Displays > Graphics in System Settings (GPU, buffering, direct scanout, DRM API): before
+    // anything reads the environment variables they set
+    GraphicsSettings::Apply();
+
     /*
     setenv("XKB_DEFAULT_LAYOUT",         "latam", 1);
     setenv("CZ_REAM_GAPI",               "GL", 1);
@@ -21,7 +26,7 @@ int main(void)
 
     setenv("CZ_LOUVRE_WAYLAND_DISPLAY",  "louvre", 0);
     setenv("CZ_LOUVRE_ENABLE_LIBSEAT",   "1", 0);
-    setenv("CZ_SRM_BUFFERING",           "3", 0); // Triple buffering (render the next frame while a page flip is pending)
+    setenv("CZ_SRM_BUFFERING",           "3", 0); // Triple buffering by default (render the next frame while a page flip is pending), see GraphicsSettings
 
     // Logs: errors only by default (see CZLogger), more with each project's *_LOG_LEVEL (0-6), e.g.
     // CZ_CRYSTALS_LOG_LEVEL=4 for info. Launched apps inherit them.

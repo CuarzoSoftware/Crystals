@@ -227,6 +227,20 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
         while (focused->subsurface() && focused->parent())
             focused = focused->parent();
 
+        // Louvre gives the keyboard on left clicks only: other buttons give it too (and activate the
+        // window). Otherwise a right click opening a menu (a popup grabbing the keyboard) gives it
+        // back, once closed, to the window that had it before, not to the surface clicked: e.g. the
+        // desktop's New Folder or Rename couldn't be typed into until clicked again.
+        if (e.button != BTN_LEFT && !seat()->keyboard()->grab() && seat()->keyboard()->focus() != focused &&
+            !focused->popup() && !focused->isSubchildOf(LSurface::Popup) &&
+            !(clicked->layerRole() && clicked->layerRole()->keyboardInteractivity() == LLayerRole::NoInteractivity))
+        {
+            seat()->keyboard()->setFocus(focused);
+
+            if (auto *toplevel { focused->toplevel() }; toplevel && !toplevel->isActivated())
+                toplevel->configureState(toplevel->pendingConfiguration().windowState | CZWinActivated);
+        }
+
         if (clicked->layerRole() && clicked->layerRole()->keyboardInteractivity() == LLayerRole::NoInteractivity &&
             seat()->keyboard()->focus() == focused && !seat()->keyboard()->grab())
             seat()->keyboard()->setFocus(seat()->activeToplevel() ? seat()->activeToplevel()->surface() : nullptr);

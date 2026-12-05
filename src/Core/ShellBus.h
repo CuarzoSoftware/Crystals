@@ -13,6 +13,11 @@
  *   opened from the desktop icon at that rect (global coordinates). It grows from there (see
  *   OpenFromIcon). Desk waits for the reply before mapping it.
  *
+ * And one for any process of the session's user:
+ * - AppProcess(s app id) → u pid: the process of a window with that (xdg_toplevel) app id, 0 if
+ *   there's none or it's unknown (X11 apps, all behind xwayland-satellite). Shelf makes a desktop
+ *   entry from its command line for apps without one (see Shelf's pinning).
+ *
  * Crystals emits, on /org/cuarzo/Crystals (interface org.cuarzo.Crystals):
  * - AppAttention(s app id): the app's dock icon bounces (see Attention). The dock isn't shown for it.
  * - FullscreenChanged(b fullscreen, s output name): whether that output shows a fullscreen window's

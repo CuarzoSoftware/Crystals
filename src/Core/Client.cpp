@@ -33,6 +33,13 @@ static std::string NameFromAppId(const std::string &appId) noexcept
     return name;
 }
 
+pid_t Client::appPid() noexcept
+{
+    pid_t pid { 0 };
+    credentials(&pid);
+    return IsXWaylandSatellite(pid) ? 0 : pid;
+}
+
 void Client::setActiveHeavenClient(LToplevelRole *toplevel) noexcept
 {
     auto heaven { GetCompositor()->heaven };

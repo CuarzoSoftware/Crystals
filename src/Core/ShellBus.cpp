@@ -5,6 +5,9 @@
 #include <Core/Client.h>
 #include <Core/Log.h>
 #include <Effects/OpenFromIcon.h>
+#include <Louvre/Roles/LToplevelRole.h>
+#include <Louvre/Roles/LSurface.h>
+#include <unistd.h>
 #include <Core/CZBus.h>
 #include <systemd/sd-bus.h>
 #include <memory>
@@ -49,10 +52,37 @@ static int OpenFromIconMethod(sd_bus_message *m, void *, sd_bus_error *error)
     return sd_bus_reply_method_return(m, "");
 }
 
+static int AppProcessMethod(sd_bus_message *m, void *, sd_bus_error *error)
+{
+    const char *appId {};
+
+    if (const int r { sd_bus_message_read(m, "s", &appId) }; r < 0)
+        return r;
+
+    // Only the user's own processes (the session bus is theirs, but just in case)
+    sd_bus_creds *creds { nullptr };
+    uid_t uid { 0 };
+    const bool ok { sd_bus_query_sender_creds(m, SD_BUS_CREDS_EUID, &creds) >= 0 && sd_bus_creds_get_euid(creds, &uid) >= 0 };
+    sd_bus_creds_unref(creds);
+
+    if (!ok || uid != geteuid())
+        return sd_bus_error_set(error, SD_BUS_ERROR_ACCESS_DENIED, "Not the session's user");
+
+    UInt32 pid { 0 };
+
+    for (LSurface *s : GetCompositor()->surfaces())
+        if (s->toplevel() && s->toplevel()->appId() == (appId ? appId : ""))
+            if ((pid = UInt32(static_cast<Client*>(s->client())->appPid())) != 0)
+                break;
+
+    return sd_bus_reply_method_return(m, "u", pid);
+}
+
 static const sd_bus_vtable CrystalsVTable[]
 {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("OpenFromIcon", "siiii", "", OpenFromIconMethod, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("AppProcess", "s", "u", AppProcessMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END
 };
 
@@ -96,7 +126,7 @@ void ShellBus::Init() noexcept
             return 0;
         }, nullptr, nullptr);
 
-    // Desk's calls (see OpenFromIcon)
+    // Desk's and Shelf's calls (see OpenFromIcon, AppProcess)
     int r { sd_bus_add_object_vtable(s_bus->bus(), &s_object, "/org/cuarzo/Crystals", "org.cuarzo.Crystals", CrystalsVTable, nullptr) };
 
     if (r >= 0)

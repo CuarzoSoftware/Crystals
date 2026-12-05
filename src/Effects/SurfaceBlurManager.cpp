@@ -36,10 +36,14 @@ void SurfaceBlurManager::propsChanged(CZBitset<PropChanges> changes, const Props
         updateClip();
 
     if (changes.has(PropChanges::StateChanged))
-    {
         updateCaptureInside();
 
-        if (props().state == Enabled)
+    // Shown only with a region: the effect alone would blur the whole surface (its default area),
+    // e.g. GTK 4 creates an ext_background_effect_v1 object for every window without ever setting
+    // a blur region
+    if (changes.has(PropChanges(PropChanges::StateChanged | PropChanges::RegionChanged)))
+    {
+        if (visible())
             surface.view.view.addBackgroundEffect(&fx);
         else
             surface.view.view.removeBackgroundEffect(&fx);

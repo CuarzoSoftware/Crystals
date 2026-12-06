@@ -9,6 +9,7 @@
 #include <Core/Events/CZPointerButtonEvent.h>
 #include <AK/Nodes/AKContainer.h>
 #include <AK/Nodes/AKImage.h>
+#include <Effects/Snapshot.h>
 #include <chrono>
 #include <list>
 #include <memory>
@@ -125,6 +126,7 @@ private:
         size_t slot { 0 }, slots { 1 }; // Root windows: its place along the side, among how many
         bool dirty { false };     // Drew since its last snapshot
         SkIRect margins {};       // Shadow room in the image
+        Snapshot::Cache cache;    // Its snapshot, kept between frames
         AKImage node;
     };
 

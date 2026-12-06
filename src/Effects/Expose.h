@@ -19,6 +19,8 @@
 #include <AK/Effects/AKBackgroundBoxShadowEffect.h>
 #include <AK/Nodes/AKRoundSolidColor.h>
 #include <AK/Nodes/AKFontIcon.h>
+#include <Effects/Snapshot.h>
+#include <Core/CZTimer.h>
 #include <chrono>
 #include <memory>
 #include <vector>
@@ -190,6 +192,8 @@ private:
         SkRect from {}, slot {};  // Its rect on screen and in the layout (title bar + content)
         SkRect shown {};          // Where it's drawn now (see apply())
         SkRect geometry {};       // The window itself within `from` (relative): without client-drawn shadows
+        SkRect opaque {};         // Where its snapshot is opaque (see Snapshot::OpaqueRect())
+        std::unique_ptr<Snapshot::Cache> cache { std::make_unique<Snapshot::Cache>() }; // Its snapshot, kept between frames (and rebuilds)
         AKImage node;             // Moving to its slot
         AKImage thumb;            // In its workspace's thumbnail
     };
@@ -265,6 +269,14 @@ private:
     void animateTo(Float64 target, Float64 velocity) noexcept;
     void close(ToplevelRole *activate = nullptr) noexcept;
     void snapshot(Window &window) noexcept;
+
+    /// Its output is repainted (nothing of it is shown on the others).
+    void repaint() noexcept;
+
+    // Hidden windows are only repainted when they draw: clients that wait for a frame callback
+    // without drawing (no damage) get it at this pace
+    static constexpr UInt32 HeartbeatMs { 250 };
+    CZTimer m_heartbeat;
 
     /// Tells the dock (Shelf) whether Exposé is showing (once per change).
     void notify(bool shown) noexcept;

@@ -326,14 +326,16 @@ void ShowDesktop::snapshot(Window &w) noexcept
         return;
 
     const Int32 scale { std::max(1, Int32(std::ceil(w.output->scale()))) };
-    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins) };
+    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, nullptr, &w.cache) };
 
     if (!image)
         return;
 
-    // Swapping images doesn't damage the node (AKImage leaves that to the owner): redrawn whole
+    // The image is updated in place (see Snapshot::Cache), and swapping images doesn't damage the
+    // node either (AKImage leaves that to the owner): redrawn where it changed
+    const bool same { w.node.image() == image };
     w.node.setImage(image);
-    w.node.addDamage(AK_IRECT_INF);
+    w.node.addDamage(same ? w.cache.nodeDamage(w.node.worldRect().size()) : SkRegion(AK_IRECT_INF));
 }
 
 void ShowDesktop::apply() noexcept

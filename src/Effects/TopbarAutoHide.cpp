@@ -60,6 +60,16 @@ void TopbarAutoHide::UpdateAll() noexcept
     }
 }
 
+void TopbarAutoHide::PointerMoved() noexcept
+{
+    // Only where the cursor matters: an output showing a fullscreen window (its bars are revealed
+    // and hidden with it), or one whose fullscreen workspace is sliding away (see leaving()).
+    // Everything else follows state changes (see UpdateAll()), not the pointer.
+    for (LOutput *output : compositor()->outputs())
+        if (TopbarAutoHide *autoHide { AutoHideOf(output) }; autoHide && (autoHide->m_fullscreen || autoHide->m_leaving))
+            autoHide->update();
+}
+
 bool TopbarAutoHide::IsTopbar(const LLayerRole &layerRole) noexcept
 {
     const LSurfaceLayer layer { layerRole.layer() };
@@ -403,7 +413,11 @@ void TopbarAutoHide::SyncMirrors(LOutput *rendering) noexcept
             if (blurred)
             {
                 m->blur.setColorScheme(blur->props().colorScheme);
-                m->blur.setRegion(blur->props().region);
+
+                // Not every frame: these always mark it changed (its geometry is calculated again)
+                if (m->blur.areaType() != AKBackgroundBlurEffect::Region || m->blur.region() != blur->props().region)
+                    m->blur.setRegion(blur->props().region);
+
                 SurfaceBlurManager::ApplyMaterial(m->blur, blur->props().material);
                 m->blur.setOpacity(blur->props().opacity);
 
@@ -415,7 +429,9 @@ void TopbarAutoHide::SyncMirrors(LOutput *rendering) noexcept
                 case LBackgroundBlur::SVGPath:
                     if (!blur->props().svgPathMask.isEmpty())
                     {
-                        m->blur.setPathClip(blur->props().svgPathMask);
+                        if (m->blur.clipType() != AKBackgroundBlurEffect::Path || m->blur.pathClip() != blur->props().svgPathMask)
+                            m->blur.setPathClip(blur->props().svgPathMask);
+
                         break;
                     }
                     [[fallthrough]];

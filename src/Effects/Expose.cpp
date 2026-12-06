@@ -72,7 +72,7 @@ Expose::Expose() noexcept :
             addStep(1.0);
             m_addScreen = nullptr;
             m_rebuildPending = true;
-            compositor()->repaintAllOutputs();
+            repaint();
         }),
     m_zoom(0.0, 1.0, 0.0, SpringStiffness, Workspaces::SpringDamping,
         [this](CZAnimation *a){ zoomStep(a->value()); },
@@ -93,7 +93,24 @@ Expose::Expose() noexcept :
             m_progress = 0.0;
             deactivate();
         })
-{}
+{
+    m_heartbeat.setCallback([this](CZTimer *timer)
+    {
+        if (!m_active)
+            return;
+
+        repaint();
+        timer->start(HeartbeatMs);
+    });
+}
+
+void Expose::repaint() noexcept
+{
+    if (m_output)
+        m_output->repaint();
+    else
+        compositor()->repaintAllOutputs();
+}
 
 void Expose::Reset() noexcept
 {
@@ -101,6 +118,7 @@ void Expose::Reset() noexcept
         return;
 
     Expose &e { *s_expose };
+    e.m_heartbeat.stop();
     e.m_spring.pause();
     e.m_zoom.pause();
     e.m_addAnim.pause();
@@ -116,6 +134,7 @@ void Expose::Reset() noexcept
 
 Expose::~Expose()
 {
+    m_heartbeat.stop();
     m_spring.pause();
     m_zoom.pause();
 }
@@ -253,16 +272,29 @@ void Expose::snapshot(Window &w) noexcept
     UpdateRects(w);
 
     const Int32 scale { std::max(1, Int32(std::ceil(w.output->scale()))) };
-    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins) };
+    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, nullptr, w.cache.get()) };
 
     if (!image)
         return;
 
-    // Swapping images doesn't damage the nodes (AKImage leaves that to the owner): redrawn whole
+    w.opaque = Snapshot::OpaqueRect(*w.toplevel.get());
+
+    // The image is updated in place (see Snapshot::Cache), and swapping images doesn't damage the
+    // nodes either (AKImage leaves that to the owner): redrawn where it changed
+    const bool same { w.node.image() == image };
     w.node.setImage(image);
     w.thumb.setImage(image);
-    w.node.addDamage(AK_IRECT_INF);
-    w.thumb.addDamage(AK_IRECT_INF);
+
+    if (same)
+    {
+        w.node.addDamage(w.cache->nodeDamage(w.node.worldRect().size()));
+        w.thumb.addDamage(w.cache->nodeDamage(w.thumb.worldRect().size()));
+    }
+    else
+    {
+        w.node.addDamage(AK_IRECT_INF);
+        w.thumb.addDamage(AK_IRECT_INF);
+    }
 }
 
 static std::shared_ptr<RImage> CloseShadowImage(std::unordered_map<Int32, std::shared_ptr<RImage>> &cache, Int32 scale) noexcept;
@@ -280,6 +312,14 @@ void Expose::build() noexcept
     m_zoom.pause();
     m_zoomThumb = nullptr;
     m_zoomScreen = nullptr;
+
+    // The snapshots of the windows that stay are kept (only rendered again where they drew)
+    std::unordered_map<ToplevelRole*, std::unique_ptr<Snapshot::Cache>> caches;
+
+    for (auto &w : m_windows)
+        if (w->toplevel && w->cache)
+            caches[w->toplevel.get()] = std::move(w->cache);
+
     m_windows.clear();
     m_screens.clear();
 
@@ -323,6 +363,10 @@ void Expose::build() noexcept
 
             auto &w { m_windows.emplace_back(std::make_unique<Window>()) };
             w->toplevel.reset(toplevel);
+
+            if (auto it { caches.find(toplevel) }; it != caches.end())
+                w->cache = std::move(it->second);
+
             w->output = &ws->output();
             w->workspace = index;
             // The desktop's windows are laid out; fullscreen workspaces are shown as they are
@@ -844,7 +888,7 @@ void Expose::zoomStep(Float64 t) noexcept
     thumb.box.layout().setWidth(std::max(1.f, rect.width()));
     thumb.box.layout().setHeight(std::max(1.f, rect.height()));
     placeThumbWindows(*m_zoomScreen, thumb, rect.width() / std::max(1.f, to.width()));
-    compositor()->repaintAllOutputs();
+    repaint();
 }
 
 void Expose::placeWindowsClip() noexcept
@@ -906,6 +950,10 @@ void Expose::apply() noexcept
         w->node.layout().setPosition(YGEdgeTop, r.y() - w->margins.top() * s);
         w->node.layout().setWidth(std::max(1.f, r.width() + (w->margins.left() + w->margins.right()) * s));
         w->node.layout().setHeight(std::max(1.f, r.height() + (w->margins.top() + w->margins.bottom()) * s));
+
+        // What's under its opaque content isn't drawn (the windows overlap while they move)
+        w->node.opaqueRegion = Snapshot::OpaqueRegion(w->opaque,
+            SkRect::MakeXYWH(w->margins.left() * s, w->margins.top() * s, r.width(), r.height()));
     }
 
     placeWindowOutline();
@@ -938,7 +986,7 @@ void Expose::apply() noexcept
         screen->bar.setVisible(bar > 0.f);
     }
 
-    compositor()->repaintAllOutputs();
+    repaint();
 }
 
 /* ------------------------------------------ State ------------------------------------------ */
@@ -961,6 +1009,7 @@ void Expose::activate() noexcept
     ShowDesktop::Reset();
 
     m_active = true;
+    m_heartbeat.start(HeartbeatMs);
     notify(true);
     build();
 
@@ -985,7 +1034,7 @@ void Expose::deactivate() noexcept
     if (!m_active)
         return;
 
-    m_active = false;
+    m_active = false; // The heartbeat stops by itself (this may be a rendering thread)
 
     for (Surface *surface : GetSurfaces())
     {
@@ -1444,7 +1493,7 @@ void Expose::animateRemoval(Screen &screen, Thumb &thumb) noexcept
     }
 
     Removed *raw { r.get() };
-    const auto step = [raw](Float64 t)
+    const auto step = [this, raw](Float64 t)
     {
         const SkScalar e { SkScalar(CZEase::OutCubic(t)) };
         const SkScalar s { 1.f - 0.35f * e };
@@ -1460,7 +1509,7 @@ void Expose::animateRemoval(Screen &screen, Thumb &thumb) noexcept
         for (AKImage &img : raw->images)
             img.setOpacity(1.f - e);
 
-        compositor()->repaintAllOutputs();
+        repaint();
     };
 
     r->anim.setDuration(RemoveMs);
@@ -1540,7 +1589,7 @@ void Expose::dragTo(const SkPoint &pos) noexcept
         placeThumb(*shown[i], screen.slots[slot++]);
     }
 
-    compositor()->repaintAllOutputs();
+    repaint();
 }
 
 void Expose::endPress(bool released) noexcept
@@ -1620,7 +1669,7 @@ void Expose::setPlusHovered(Screen &screen, bool hovered) noexcept
         PlacePeek(screen.peek, screen.peekTopbar, screen.peekRect, SkRect::Make(screen.output->rect()), screen.topbarFrom);
     }
 
-    compositor()->repaintAllOutputs();
+    repaint();
 }
 
 void Expose::addDesktop(Screen &screen) noexcept
@@ -1675,7 +1724,7 @@ void Expose::addStep(Float64 t) noexcept
 
     const SkRect rect { Lerp(m_addFrom, m_addTo, e) };
     PlacePeek(screen.peek, screen.peekTopbar, rect, SkRect::Make(screen.output->rect()), screen.topbarFrom);
-    compositor()->repaintAllOutputs();
+    repaint();
 }
 
 void Expose::setHoverWindow(Window *window) noexcept
@@ -1771,7 +1820,7 @@ void Expose::dragWindowTo(const SkPoint &pos) noexcept
             thumb->frame.setVisible(true);
     }
 
-    compositor()->repaintAllOutputs();
+    repaint();
 }
 
 void Expose::endWindowPress(bool released) noexcept
@@ -1824,7 +1873,7 @@ void Expose::WorkspacesChanged() noexcept
         return;
 
     s_expose->m_rebuildPending = true;
-    compositor()->repaintAllOutputs();
+    s_expose->repaint();
 }
 
 Expose::Window *Expose::windowAt(const SkPoint &pos) noexcept

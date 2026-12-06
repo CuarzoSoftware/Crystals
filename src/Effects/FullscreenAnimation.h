@@ -91,7 +91,7 @@ private:
     UInt64 blurState() const noexcept;  // Changes whenever its blur is shown/hidden, or its area or shape changes
     SkRect targetRect() const noexcept;
     SkScalar slideDeviation(SkScalar t) noexcept;
-    void place(AKImage &node, const SkRect &window, const SkIRect &margins) noexcept;
+    void place(AKImage &node, const SkRect &window, const SkIRect &margins, const SkRect &opaque) noexcept;
 
     CZWeak<ToplevelRole> m_toplevel;
     const LSurface *m_surface;
@@ -113,6 +113,8 @@ private:
     AKImage m_old;
     AKImage m_new;
     SkIRect m_oldMargins {}, m_newMargins {}; // Shadow room around the window in each image (LTRB)
+    SkRect m_oldOpaque {}, m_newOpaque {};    // Where each image is opaque (see Snapshot::OpaqueRect())
+    Snapshot::Cache m_newCache;               // The new frames' image, kept while it's refreshed
     Snapshot::Blur m_blur;      // Its blurred background when it began (see the class description)
     Snapshot::Blur m_backdrop;  // Precalculated where it lands, for m_backdropSize
     SkISize m_backdropSize {};

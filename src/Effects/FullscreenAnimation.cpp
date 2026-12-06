@@ -172,6 +172,8 @@ FullscreenAnimation::FullscreenAnimation(ToplevelRole &toplevel, bool entering, 
     if (!image)
         return;
 
+    m_oldOpaque = Snapshot::OpaqueRect(toplevel);
+
     for (AKImage *node : { &m_old, &m_new })
     {
         const SkRegion empty;
@@ -258,8 +260,8 @@ void FullscreenAnimation::update() noexcept
     const SkScalar t { SkScalar(SpringProgress(ms)) };
     const SkRect r { Lerp(m_from, targetRect(), t).makeOffset(slideDeviation(t), 0.f) };
 
-    place(m_old, r, m_oldMargins);
-    place(m_new, r, m_newMargins);
+    place(m_old, r, m_oldMargins, m_oldOpaque);
+    place(m_new, r, m_newMargins, m_newOpaque);
 
     // Dissolve: the new frame over the first one, following the movement from where it was when the
     // frame arrived to FadeEndProgress, so it eases out with it (the spring decelerates), plus a
@@ -301,8 +303,12 @@ void FullscreenAnimation::update() noexcept
         finish();
 }
 
-void FullscreenAnimation::place(AKImage &node, const SkRect &window, const SkIRect &margins) noexcept
+void FullscreenAnimation::place(AKImage &node, const SkRect &window, const SkIRect &margins, const SkRect &opaque) noexcept
 {
+    // What's under its opaque content isn't drawn (not while it fades: Kay ignores it then)
+    node.opaqueRegion = Snapshot::OpaqueRegion(opaque,
+        SkRect::MakeXYWH(margins.left(), margins.top(), window.width(), window.height()));
+
     // The shadow keeps its size around the window (exact where the image is shown unscaled: at
     // the start for the first frame, at the end for the new one)
     node.layout().setPosition(YGEdgeLeft, window.x() - margins.left());
@@ -403,14 +409,19 @@ void FullscreenAnimation::bakeNew() noexcept
     }
 
     const Snapshot::Blur *under { m_backdrop.image ? &m_backdrop : m_blur.image ? &m_blur : nullptr };
-    auto image { Snapshot::Toplevel(*m_toplevel.get(), m_scale, m_newMargins, under) };
+    auto image { Snapshot::Toplevel(*m_toplevel.get(), m_scale, m_newMargins, under, &m_newCache) };
 
     if (!image)
         return;
 
     m_newDamage = damage;
     m_newBlurState = blurSt;
+    m_newOpaque = Snapshot::OpaqueRect(*m_toplevel.get());
+
+    // The image is updated in place (see Snapshot::Cache): redrawn where it changed
+    const bool same { m_new.image() == image };
     m_new.setImage(image);
+    m_new.addDamage(same ? m_newCache.nodeDamage(m_new.worldRect().size()) : SkRegion(AK_IRECT_INF));
 
     // Refreshed (live): same dissolve
     if (m_hasNew)

@@ -84,6 +84,22 @@ public:
     /// The workspace showing @p surface (its root window or the desktop), if any.
     static Workspaces *Find(const LSurface *surface, size_t *index = nullptr) noexcept;
 
+    /**
+     * @brief While one exists, Find() remembers its answers (per window): for loops over every
+     *        surface that ask several times about each, e.g. Output::paintGL()'s.
+     *
+     * Only around code that changes nothing Find() depends on (windows' positions and state, the
+     * workspaces, the outputs). Nested ones share the outermost's answers.
+     */
+    class FindCache
+    {
+    public:
+        FindCache() noexcept;
+        ~FindCache();
+        FindCache(const FindCache&) = delete;
+        FindCache &operator=(const FindCache&) = delete;
+    };
+
     /// Whether @p surface belongs to a workspace not shown now (moved away, see ParkOffset()).
     static bool IsParked(const LSurface *surface) noexcept;
 
@@ -293,6 +309,9 @@ private:
     };
 
     Space &insert(size_t index, ToplevelRole *toplevel) noexcept;
+
+    /// Find() for a root surface (a window, a layer surface).
+    static Workspaces *FindRoot(const LSurface *root, size_t *index) noexcept;
 
     /// Index of the desktop @p id (SIZE_MAX if none).
     size_t desktopIndex(UInt32 id) const noexcept;

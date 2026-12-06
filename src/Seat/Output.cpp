@@ -165,9 +165,20 @@ void Output::paintGL()
                 m_scanoutTried = true;
             }
 
-            if (!scannedOut)
+            if (scannedOut)
+                m_scanoutFailures = 0;
+            else
             {
+                // Covered (e.g. by a HUD): tried again soon. Refused by the backend: probably again
+                // the next time, so retried less often
                 m_scanoutCooldown = ScanoutCooldownFrames;
+
+                if (uncovered)
+                {
+                    m_scanoutCooldown <<= std::min(m_scanoutFailures, ScanoutMaxBackoff);
+                    m_scanoutFailures++;
+                }
+
                 target->age = 0;
                 GetScene()->scene->render(target);
             }
@@ -189,12 +200,15 @@ void Output::paintGL()
     handleSurfaceCallbacks();
     updateCapturedBlurs();
 
-    // Keep repainting only while animations are actually running. animationCount() also counts
-    // stopped-but-still-registered (non-oneshot) animations, which would busy-loop repaints at the
-    // display's refresh rate forever (burning CPU at idle).
-    // Exposé: every frame, so the windows it shows (hidden, through their snapshots) keep getting
-    // their frame callbacks and drawing (see handleSurfaceCallbacks())
-    if (core->hasRunningAnimations() || Expose::ShownOn() == this)
+    /* Animations advance with frames (see Crystals::initialized()). Keep repainting only while
+     * they're actually running (animationCount() also counts stopped-but-still-registered ones,
+     * which would busy-loop repaints forever), and only where they show: an output whose frame
+     * changed nothing stops, and is repainted again when a step changes something on it (Kay marks
+     * its target dirty, see Resources). One output always goes on, so they keep advancing even if a
+     * step changes nothing anywhere (e.g. less than a pixel).
+     * Exposé's hidden windows get their frame callbacks when they draw (see Expose::SurfaceDamaged())
+     * and at its heartbeat. */
+    if (core->hasRunningAnimations() && (!damage.isEmpty() || compositor()->outputs().empty() || compositor()->outputs().front() == this))
         repaint();
 }
 
@@ -317,6 +331,8 @@ void Output::updateLayers() noexcept
 
 void Output::syncSurfaceViews() noexcept
 {
+    const Workspaces::FindCache findCache; // Nothing changes meanwhile
+
     for (Surface *surface : GetSurfaces())
     {
         surface->view.syncVisibility();
@@ -352,6 +368,8 @@ void Output::updateCapturedBlurs() noexcept
 
 void Output::handleSurfaceCallbacks() noexcept
 {
+    const Workspaces::FindCache findCache; // Nothing changes meanwhile
+
     for (Surface *surface : GetSurfaces())
     {
         // A commit without new damage (e.g. a layout change that renders the same pixels) doesn't
@@ -641,6 +659,8 @@ void Output::updateScanoutFeedback() noexcept
 
     if (m_scanoutFeedbackSurface == fullscreen)
         return;
+
+    m_scanoutFailures = 0; // Another window: tried anew
 
     // No longer fullscreen here: back to the default feedback (unless another output took it)
     if (auto *prev { m_scanoutFeedbackSurface.get() }; prev && prev->scanoutFeedbackOutput() == this)

@@ -24,10 +24,75 @@
 #include <CZ/skia/core/SkPath.h>
 #include <CZ/skia/core/SkRRect.h>
 #include <Louvre/Roles/LSubsurfaceRole.h>
+#include <AK/AK.h>
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace
 {
+    // Every cache alive (few: one per window shown through a snapshot)
+    std::vector<Snapshot::Cache*> s_caches;
+
+    void Mix(UInt64 &h, Int64 v) noexcept
+    {
+        h = (h ^ UInt64(v)) * 1099511628211ULL;
+    }
+
+    void MixSubsurfaces(UInt64 &h, const Surface &surface) noexcept
+    {
+        for (const auto *list : { &surface.subsurfacesBelow(), &surface.subsurfacesAbove() })
+        {
+            Mix(h, -1);
+
+            for (LSubsurfaceRole *role : *list)
+            {
+                auto *sub { static_cast<Surface*>(role->surface()) };
+
+                if (!sub || !sub->mapped())
+                    continue;
+
+                Mix(h, Int64(reinterpret_cast<uintptr_t>(sub)));
+                Mix(h, role->localPos().x());
+                Mix(h, role->localPos().y());
+                Mix(h, sub->size().width());
+                Mix(h, sub->size().height());
+                Mix(h, Int64(sub->bufferTransform()));
+                MixSubsurfaces(h, *sub);
+            }
+        }
+    }
+
+    // Everything that changes how a surface's snapshot looks without the surface drawing
+    UInt64 Signature(const Surface &surface, const SkIRect *subsurfaceClip) noexcept
+    {
+        UInt64 h { 1469598103934665603ULL };
+        Mix(h, surface.size().width());
+        Mix(h, surface.size().height());
+        Mix(h, Int64(surface.bufferTransform()));
+        Mix(h, surface.view.bottomRadius());
+        Mix(h, Int64(GetCompositor()->colorScheme()));
+
+        if (subsurfaceClip)
+        {
+            Mix(h, subsurfaceClip->x());
+            Mix(h, subsurfaceClip->y());
+            Mix(h, subsurfaceClip->width());
+            Mix(h, subsurfaceClip->height());
+        }
+
+        if (auto *toplevel { static_cast<const ToplevelRole*>(surface.toplevel()) })
+        {
+            Mix(h, toplevel->ssd() ? 1 : 0);
+            Mix(h, toplevel->titlebarHeight());
+            Mix(h, Int64(toplevel->state().windowState.get()));
+            Mix(h, Int64(std::hash<std::string>{}(toplevel->title())));
+        }
+
+        MixSubsurfaces(h, surface);
+        return h;
+    }
+
     struct BakeScene
     {
         BakeScene() noexcept
@@ -134,6 +199,96 @@ void Snapshot::Clear() noexcept
     s_bake.reset();
 }
 
+Snapshot::Cache::Cache() noexcept
+{
+    s_caches.push_back(this);
+}
+
+Snapshot::Cache::~Cache()
+{
+    std::erase(s_caches, this);
+}
+
+SkRegion Snapshot::Cache::nodeDamage(SkISize nodeSize) const noexcept
+{
+    if (full || size.isEmpty() || nodeSize.isEmpty())
+        return SkRegion(AK_IRECT_INF);
+
+    // Scaled like the image (a pixel more: it's filtered)
+    const SkScalar sx { SkScalar(nodeSize.width()) / SkScalar(size.width()) };
+    const SkScalar sy { SkScalar(nodeSize.height()) / SkScalar(size.height()) };
+    SkRegion damage;
+
+    for (SkRegion::Iterator it(refreshed); !it.done(); it.next())
+    {
+        const SkIRect &r { it.rect() };
+        damage.op(SkIRect::MakeLTRB(
+            Int32(std::floor(r.left() * sx)) - 1, Int32(std::floor(r.top() * sy)) - 1,
+            Int32(std::ceil(r.right() * sx)) + 1, Int32(std::ceil(r.bottom() * sy)) + 1), SkRegion::kUnion_Op);
+    }
+
+    return damage;
+}
+
+void Snapshot::SurfaceDamaged(const LSurface &surface) noexcept
+{
+    if (s_caches.empty())
+        return;
+
+    // Its window: the root of its subsurface tree, and where it is in it
+    const LSurface *root { &surface };
+    SkIPoint offset { 0, 0 };
+
+    while (root->subsurface() && root->parent())
+    {
+        offset += root->subsurface()->localPos();
+        root = root->parent();
+    }
+
+    for (Cache *cache : s_caches)
+    {
+        if (cache->root != root || !cache->surface)
+            continue;
+
+        SkRegion damage { surface.damage() };
+        damage.translate(offset.x(), offset.y());
+        cache->pending.op(damage, SkRegion::kUnion_Op);
+    }
+}
+
+SkRect Snapshot::OpaqueRect(ToplevelRole &toplevel) noexcept
+{
+    auto *surface { static_cast<Surface*>(toplevel.surface()) };
+
+    if (!surface)
+        return SkRect::MakeEmpty();
+
+    const SkISize size { surface->size() };
+    const Int32 titlebar { toplevel.titlebarHeight() };
+    const SkIRect body { SkIRect::MakeWH(size.width(), size.height() - surface->view.bottomRadius()) };
+
+    if (body.isEmpty() || !surface->opaqueRegion().contains(body))
+        return SkRect::MakeEmpty();
+
+    const SkScalar h { SkScalar(size.height() + titlebar) };
+    return SkRect::MakeLTRB(0.f, SkScalar(titlebar) / h, 1.f, SkScalar(titlebar + body.height()) / h);
+}
+
+SkRegion Snapshot::OpaqueRegion(const SkRect &opaque, const SkRect &window) noexcept
+{
+    if (opaque.isEmpty() || window.isEmpty())
+        return {};
+
+    // Inwards (the image is stretched and filtered: its edges blend with what's around)
+    const SkIRect rect { SkIRect::MakeLTRB(
+        Int32(std::ceil(window.x() + opaque.left() * window.width())) + 1,
+        Int32(std::ceil(window.y() + opaque.top() * window.height())) + 1,
+        Int32(std::floor(window.x() + opaque.right() * window.width())) - 1,
+        Int32(std::floor(window.y() + opaque.bottom() * window.height())) - 1) };
+
+    return rect.isEmpty() ? SkRegion() : SkRegion(rect);
+}
+
 // The blur's region (surface coordinates, within the surface), as the client set it last
 static SkRegion BlurRegion(const SurfaceBlurManager &blur, const Surface &surface) noexcept
 {
@@ -223,6 +378,10 @@ Snapshot::Blur Snapshot::Backdrop(ToplevelRole &toplevel, LOutput *output, Int32
     const SkScalar sigma { blur->fx.blurRadius() };
     const Int32 pad { SkScalarCeilToInt(sigma * 3.f) };
     const SkIRect area { rect.makeOutset(pad, pad) };
+
+    // Everything at scale 1 whatever the output's: blurred, it shows no more detail (and it's
+    // stretched over the window where it's drawn, see View())
+    scale = 1;
     const SkISize px { area.width() * scale, area.height() * scale };
 
     // What's behind it, bottom to top (snapshotted first: no render pass nested in another)
@@ -234,8 +393,15 @@ Snapshot::Blur Snapshot::Backdrop(ToplevelRole &toplevel, LOutput *output, Int32
         if (s->parent() || !s->mapped() || !Crystals::IsDesk(s) || s->layerRole()->exclusiveOutput() != output)
             continue;
 
-        if (auto image { View(*static_cast<Surface*>(s), s->size(), SkIPoint::Make(0, 0), scale) })
-            layers.emplace_back(image, SkIRect::MakeXYWH(output->pos().x(), output->pos().y(), s->size().width(), s->size().height()));
+        // Only the part behind the window
+        const SkIRect desk { SkIRect::MakeXYWH(output->pos().x(), output->pos().y(), s->size().width(), s->size().height()) };
+        SkIRect part;
+
+        if (!part.intersect(desk, area))
+            continue;
+
+        if (auto image { View(*static_cast<Surface*>(s), part.size(), desk.topLeft() - part.topLeft(), scale) })
+            layers.emplace_back(image, part);
     }
 
     // The windows below it in its workspace, where they overlap it
@@ -325,10 +491,43 @@ Snapshot::Blur Snapshot::Backdrop(ToplevelRole &toplevel, LOutput *output, Int32
 }
 
 std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint viewPos, Int32 scale,
-                                       const SkIRect *subsurfaceClip, const Blur *lastBlur) noexcept
+                                       const SkIRect *subsurfaceClip, const Blur *lastBlur, Cache *cache) noexcept
 {
     if (size.isEmpty() || surface.size().isEmpty() || !surface.image())
         return nullptr;
+
+    // Kept from the last time: only what it drew since is rendered again (nothing: as is)
+    bool reuse { false };
+    UInt64 signature { 0 };
+
+    if (cache)
+    {
+        auto *cacheBlur { static_cast<SurfaceBlurManager*>(surface.backgroundBlur()) };
+
+        if (cacheBlur && cacheBlur->visible())
+        {
+            // Drawn over its blur (it changes with what's behind): never kept
+            cache->surface.reset();
+            cache->root = &surface;
+            cache->pending.setEmpty();
+            cache->refreshed.setEmpty();
+            cache->full = true;
+            cache = nullptr;
+        }
+        else
+        {
+            signature = Signature(surface, subsurfaceClip);
+            reuse = cache->surface && cache->root == &surface && cache->size == size && cache->scale == scale &&
+                    cache->viewPos == viewPos && cache->signature == signature;
+
+            if (reuse && cache->pending.isEmpty())
+            {
+                cache->refreshed.setEmpty();
+                cache->full = false;
+                return cache->surface->image();
+            }
+        }
+    }
 
     if (!s_bake)
         s_bake = std::make_unique<BakeScene>();
@@ -424,16 +623,55 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     aux.root.layout().setWidth(size.width());
     aux.root.layout().setHeight(size.height());
 
-    auto image { RSurface::Make(size, scale, true) };
+    auto image { reuse ? cache->surface : RSurface::Make(size, scale, true) };
     bool ok { false };
+
+    // Kept: only where it drew (the target's own damage tracking doesn't apply: it's shared, and
+    // moving the view in and out damages all of it)
+    SkRegion refresh;
+
+    if (reuse)
+    {
+        cache->pending.translate(viewPos.x(), viewPos.y(), &refresh);
+        refresh.op(SkIRect::MakeSize(size), SkRegion::kIntersect_Op);
+    }
 
     if (image)
     {
         aux.target->surface = image;
         aux.target->age = 0;
+        aux.target->inClip = reuse ? &refresh : nullptr;
         aux.target->setBakedNodesScale(scale);
         ok = aux.scene->render(aux.target);
+        aux.target->inClip = nullptr;
         aux.target->surface.reset();
+    }
+
+    if (cache)
+    {
+        cache->pending.setEmpty();
+
+        if (ok && image)
+        {
+            cache->surface = image;
+            cache->root = &surface;
+            cache->size = size;
+            cache->scale = scale;
+            cache->viewPos = viewPos;
+            cache->signature = signature;
+            cache->full = !reuse;
+
+            if (reuse)
+                cache->refreshed = refresh;
+            else
+                cache->refreshed.setRect(SkIRect::MakeSize(size));
+        }
+        else
+        {
+            cache->surface.reset();
+            cache->refreshed.setEmpty();
+            cache->full = true;
+        }
     }
 
     // Back where it was
@@ -481,7 +719,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     return backdrop->image();
 }
 
-std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, SkIRect &margins, const Blur *blur) noexcept
+std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, SkIRect &margins, const Blur *blur, Cache *cache) noexcept
 {
     auto *surface { static_cast<Surface*>(toplevel.surface()) };
     const Int32 titlebar { toplevel.titlebarHeight() };
@@ -505,5 +743,5 @@ std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, 
     const SkIRect &geo { toplevel.windowGeometry() };
     const SkIRect clip { (titlebar > 0 || geo.isEmpty()) ? SkIRect::MakeSize(surface->size()) : geo };
 
-    return View(*surface, size, SkIPoint::Make(margins.left(), titlebar + margins.top()), scale, &clip, blur);
+    return View(*surface, size, SkIPoint::Make(margins.left(), titlebar + margins.top()), scale, &clip, blur, cache);
 }

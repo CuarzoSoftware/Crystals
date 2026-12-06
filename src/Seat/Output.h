@@ -64,6 +64,10 @@ public:
     /// Frames without trying direct scanout after it failed (see paintGL()).
     static constexpr UInt32 ScanoutCooldownFrames { 60 };
 
+    /// A window that keeps failing to be presented directly is retried less and less often (each
+    /// failure costs a full repaint): the cooldown doubles up to this many times.
+    static constexpr UInt32 ScanoutMaxBackoff { 4 };
+
     /// Auto-hidden shell panels (layer surfaces: the dock, top bars) leave a strip on the screen edge
     /// to be revealed with the pointer: up to this thick (points), it doesn't prevent direct scanout.
     /// The dock leaves 2 points, but with fractional sizes at scale 2 its edge lands on half points and
@@ -93,6 +97,7 @@ private:
 
     CZWeak<LSurface> m_scanoutFeedbackSurface;
     UInt32 m_scanoutCooldown { 0 };
+    UInt32 m_scanoutFailures { 0 }; // In a row, presenting the same window (each doubles the cooldown)
     LScanoutResult m_lastScanoutResult { LScanoutResult::Unsupported };
     std::string m_lastScanoutMessage; // Logged on changes
     bool m_scanoutTried { false };

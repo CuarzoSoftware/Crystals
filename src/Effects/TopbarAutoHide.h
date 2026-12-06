@@ -44,7 +44,7 @@ public:
     static void UpdateAll() noexcept;
 
     /// The cursor moved: reveal/hide the bars of the outputs it's on/left.
-    static void PointerMoved() noexcept { UpdateAll(); }
+    static void PointerMoved() noexcept;
 
     /// Whether @p layerRole is one of the top bars this hides.
     static bool IsTopbar(const LLayerRole &layerRole) noexcept;

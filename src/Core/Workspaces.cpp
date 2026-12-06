@@ -18,6 +18,7 @@
 #include <linux/input-event-codes.h>
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <unistd.h>
 
 // Windows of workspaces not shown are moved this far right: no input reaches them.
@@ -29,6 +30,21 @@ static LOutput *s_renderingOutput { nullptr };
 // desktop there just because it has the same id (see Find())
 static UInt32 s_nextDesktopId { 1 };
 static Workspaces *s_swiping { nullptr };
+
+// Find()'s answers while a FindCache exists, by root surface
+static UInt32 s_findCaches { 0 };
+static std::unordered_map<const LSurface*, std::pair<Workspaces*, size_t>> s_found;
+
+Workspaces::FindCache::FindCache() noexcept
+{
+    s_findCaches++;
+}
+
+Workspaces::FindCache::~FindCache()
+{
+    if (--s_findCaches == 0)
+        s_found.clear();
+}
 
 // The highest window of @p root's family (its child windows and theirs, also those of other apps
 // through xdg-foreign, e.g. a portal's file chooser): the one to activate instead of @p root.
@@ -132,6 +148,26 @@ Workspaces *Workspaces::Find(const LSurface *surface, size_t *index) noexcept
 
     const LSurface *root { surface->parent() ? surface->topmostParent() : surface };
 
+    if (s_findCaches == 0)
+        return FindRoot(root, index);
+
+    auto it { s_found.find(root) };
+
+    if (it == s_found.end())
+    {
+        size_t found { 0 };
+        Workspaces *ws { FindRoot(root, &found) };
+        it = s_found.emplace(root, std::make_pair(ws, found)).first;
+    }
+
+    if (index)
+        *index = it->second.second;
+
+    return it->second.first;
+}
+
+Workspaces *Workspaces::FindRoot(const LSurface *root, size_t *index) noexcept
+{
     if (auto *toplevel { static_cast<ToplevelRole*>(root->toplevel()) })
     {
         // Its own workspace (fullscreen)
@@ -1030,6 +1066,22 @@ size_t Workspaces::addDesktop() noexcept
 
 void Workspaces::updateDeskImage() noexcept
 {
+    // Only shown on the desktops Desk isn't drawn on (see onPosChanged()): none with a single one
+    size_t desktops { 0 };
+
+    for (const auto &space : m_spaces)
+        if (space->deskImage)
+            desktops++;
+
+    if (desktops < 2)
+    {
+        for (auto &space : m_spaces)
+            if (space->deskImage && space->deskImage->image())
+                space->deskImage->setImage(nullptr);
+
+        return;
+    }
+
     LSurface *desk { nullptr };
 
     for (LSurface *s : compositor()->surfaces())

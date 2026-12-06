@@ -1,5 +1,6 @@
 #include <Core/SessionLock.h>
 #include <cmath>
+#include <optional>
 #include <Louvre/Cursor/LShapeCursorSource.h>
 #include <Louvre/Cursor/LCursor.h>
 #include <Core/Events/CZPointerSwipeUpdateEvent.h>
@@ -7,6 +8,7 @@
 #include <Core/CZCore.h>
 #include <AK/AKApp.h>
 #include <Seat/Pointer.h>
+#include <Seat/Seat.h>
 #include <Core/Crystals.h>
 #include <Louvre/Seat/LSeat.h>
 #include <Louvre/Roles/LLayerRole.h>
@@ -78,6 +80,11 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
         }
     } atExit;
 
+    // The surface under the cursor is asked for more than once below (Exposé, Show Desktop, the
+    // decorations, Louvre's default): found once. Until Louvre's default is done (nothing maps,
+    // moves or restacks surfaces before that).
+    std::optional<Seat::SurfaceAtMemo> memo { std::in_place };
+
     // Exposé takes the pointer (but over the dock): no client gets it
     if (Expose::Active() && !draggingSurface() && !seat()->dnd()->dragging())
     {
@@ -141,6 +148,8 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
 
     if (!decoration.ssd && !(buttonPressed && !focus()))
         LPointer::pointerMoveEvent(e);
+
+    memo.reset();
 
     // Decorations: hover looks and cursor, handled here (never through Kay events).
     if (const auto shape { SSD::PointerMotion(decoration) })

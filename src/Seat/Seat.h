@@ -41,6 +41,29 @@ public:
 
     /// Popups first: they're drawn above everything (see Scene).
     LSurface *surfaceAt(SkIPoint point) const noexcept override;
+
+    /**
+     * @brief While alive, surfaceAt() remembers its last answer and gives it again for the same point.
+     *
+     * A pointer motion asks for the surface under the cursor several times (the decorations' hit
+     * test, Louvre's default handler, Exposé, Show Desktop). Only for spans where nothing maps,
+     * unmaps, moves or restacks surfaces.
+     */
+    class SurfaceAtMemo
+    {
+    public:
+        SurfaceAtMemo() noexcept { s_depth++; }
+        ~SurfaceAtMemo() noexcept { if (--s_depth == 0) s_valid = false; }
+        SurfaceAtMemo(const SurfaceAtMemo&) = delete;
+        SurfaceAtMemo &operator=(const SurfaceAtMemo&) = delete;
+    private:
+        friend class Seat;
+        static inline int s_depth { 0 };
+        static inline bool s_valid { false };
+        static inline SkIPoint s_point {};
+        static inline LSurface *s_surface { nullptr };
+    };
+
     CZLogger log;
 
 private:

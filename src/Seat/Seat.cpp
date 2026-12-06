@@ -279,16 +279,33 @@ LSurface *Seat::surfaceAt(SkIPoint point) const noexcept
     if (SessionLockManager::IsLocked())
         return SessionLockManager::SurfaceAt(point);
 
-    // Top-level popups as stacked in the scene (the latest on top)
-    if (Scene *scene { GetScene() })
-    {
-        const auto &views { scene->popups.children(true) };
+    if (SurfaceAtMemo::s_depth > 0 && SurfaceAtMemo::s_valid && SurfaceAtMemo::s_point == point)
+        return SurfaceAtMemo::s_surface;
 
-        for (auto it = views.rbegin(); it != views.rend(); it++)
-            if (auto *view { dynamic_cast<SurfaceView*>(*it) }; view && view->surface.popup())
-                if (LSurface *hit { PopupAt(&view->surface, point) })
-                    return hit;
+    const auto find = [&]() -> LSurface*
+    {
+        // Top-level popups as stacked in the scene (the latest on top)
+        if (Scene *scene { GetScene() })
+        {
+            const auto &views { scene->popups.children(true) };
+
+            for (auto it = views.rbegin(); it != views.rend(); it++)
+                if (auto *view { dynamic_cast<SurfaceView*>(*it) }; view && view->surface.popup())
+                    if (LSurface *hit { PopupAt(&view->surface, point) })
+                        return hit;
+        }
+
+        return LSeat::surfaceAt(point);
+    };
+
+    LSurface *surface { find() };
+
+    if (SurfaceAtMemo::s_depth > 0)
+    {
+        SurfaceAtMemo::s_valid = true;
+        SurfaceAtMemo::s_point = point;
+        SurfaceAtMemo::s_surface = surface;
     }
 
-    return LSeat::surfaceAt(point);
+    return surface;
 }

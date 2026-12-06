@@ -308,7 +308,7 @@ void ShowDesktop::deactivate() noexcept
     m_active = false;
     m_progress = 0.0;
 
-    // Destroyed the next time (this may be an animation step)
+    // Destroyed on the next frame (this may be an animation step, see ProcessPending())
     for (Window &w : m_windows)
         w.node.setVisible(false);
 
@@ -380,8 +380,20 @@ void ShowDesktop::ProcessPending(Output &output) noexcept
 {
     ShowDesktop *s { Get(false) };
 
-    if (!s || !s->m_active)
+    if (!s)
         return;
+
+    // Left: the windows' snapshots are freed (they'd otherwise stay until the next time)
+    if (!s->m_active)
+    {
+        if (!s->m_windows.empty() || !s->m_screens.empty())
+        {
+            s->m_windows.clear();
+            s->m_screens.clear();
+        }
+
+        return;
+    }
 
     for (Window &w : s->m_windows)
         if (w.dirty && w.output == &output)

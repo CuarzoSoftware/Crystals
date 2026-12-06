@@ -82,6 +82,10 @@ public:
     /// output's) and padding.
     static constexpr Int32 WindowGap { 28 };
     static constexpr SkScalar ThumbHeight { 0.075f };
+
+    /// Resolution (fraction of the window's) of the snapshots only shown in the bar's thumbnails:
+    /// twice what the thumbnails show.
+    static constexpr SkScalar ThumbDetail { ThumbHeight * 2.f };
     static constexpr Int32 BarPadding { 22 };
     // The workspace bar's blur: Firmament's top bar material (Marco's MBlurMaterial::MenuBar, keep in sync)
     static constexpr SkScalar BarBlurRadius     { 24.f };
@@ -188,6 +192,9 @@ private:
         bool laidOut { false };   // The desktop's: moves to a slot of the layout (sliding with it). Otherwise
                                   // (fullscreen workspaces) shown as is, only snapshotted for its thumbnail
         bool dirty { false };     // Drew since its last snapshot
+        bool full { false };      // Its snapshot at full resolution: laid out in view (or about to
+                                  // be: its thumbnail growing). Otherwise only its thumbnail shows
+                                  // it, at ThumbDetail
         SkIRect margins {};       // Shadow room in the image
         SkRect from {}, slot {};  // Its rect on screen and in the layout (title bar + content)
         SkRect shown {};          // Where it's drawn now (see apply())
@@ -269,6 +276,9 @@ private:
     void animateTo(Float64 target, Float64 velocity) noexcept;
     void close(ToplevelRole *activate = nullptr) noexcept;
     void snapshot(Window &window) noexcept;
+
+    /// Once closed: the windows' snapshots and everything shown are freed (see ProcessPending()).
+    void release() noexcept;
 
     /// Its output is repainted (nothing of it is shown on the others).
     void repaint() noexcept;

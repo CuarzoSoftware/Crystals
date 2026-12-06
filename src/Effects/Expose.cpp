@@ -272,7 +272,7 @@ void Expose::snapshot(Window &w) noexcept
     UpdateRects(w);
 
     const Int32 scale { std::max(1, Int32(std::ceil(w.output->scale()))) };
-    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, nullptr, w.cache.get()) };
+    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, nullptr, w.cache.get(), w.full ? 1.f : ThumbDetail) };
 
     if (!image)
         return;
@@ -371,6 +371,9 @@ void Expose::build() noexcept
             w->workspace = index;
             // The desktop's windows are laid out; fullscreen workspaces are shown as they are
             w->laidOut = ws->isDesktop(index);
+
+            // Only those shown laid out now: the rest when their workspace comes into view (see apply())
+            w->full = w->laidOut && std::abs(Float64(index) - ws->pos()) < 0.999;
             UpdateRects(*w);
 
             const SkRegion empty;
@@ -859,6 +862,14 @@ void Expose::zoomInto(Screen &screen, Thumb &thumb) noexcept
     thumb.frame.setVisible(false);
     thumb.box.setParent(&GetScene()->expose);
 
+    // Its windows grow with it until they fill the screen: at full resolution
+    for (auto &w : m_windows)
+        if (w->output == screen.output && w->workspace == thumb.workspace && !w->full)
+        {
+            w->full = true;
+            snapshot(*w);
+        }
+
     // Switched to right away (activation, top bar...), but the workspace that was shown stays in the
     // background until the thumbnail fills the screen (its windows hidden, see HidesSurface())
     if (Workspaces *ws { Workspaces::Of(screen.output) })
@@ -937,6 +948,13 @@ void Expose::apply() noexcept
         const Workspaces *ws { w->output->workspaces.get() };
         const SkScalar dx { ws ? SkScalar(ws->slideX(w->workspace)) : 0.f };
         w->node.setVisible(!ws || std::abs(Float64(w->workspace) - ws->pos()) < 0.999);
+
+        // Its workspace came into view: at full resolution from the next frame (see ProcessPending())
+        if (w->node.visible() && !w->full)
+        {
+            w->full = true;
+            w->dirty = true;
+        }
 
         // Being dragged: where the pointer takes it (see dragWindowTo())
         if (w.get() == m_pressWindow && m_windowDragging)
@@ -1047,7 +1065,7 @@ void Expose::deactivate() noexcept
             blur->setCompositorOpacity(1.f);
     }
 
-    // Destroyed on the next opening (this may be an animation step, on a rendering thread)
+    // Destroyed on the next frame (this may be an animation step, see release())
     for (auto &w : m_windows)
         w->node.setVisible(false);
 
@@ -1184,8 +1202,14 @@ void Expose::ProcessPending(Output &output) noexcept
 {
     Expose *e { Get(false) };
 
-    if (!e || !e->m_active)
+    if (!e)
         return;
+
+    if (!e->m_active)
+    {
+        e->release();
+        return;
+    }
 
     // Workspaces removed (not while zooming: its thumbnail is in use)
     if (e->m_rebuildPending && e->m_open && !e->m_zoomThumb)
@@ -1198,6 +1222,29 @@ void Expose::ProcessPending(Output &output) noexcept
     for (auto &w : e->m_windows)
         if (w->dirty && w->output == &output)
             e->snapshot(*w);
+}
+
+void Expose::release() noexcept
+{
+    if (m_active || (m_windows.empty() && m_screens.empty()))
+        return;
+
+    // Like build(), with nothing to show: the snapshots would otherwise stay until the next opening
+    m_addAnim.pause();
+    m_addScreen = nullptr;
+    m_addMoves.clear();
+    m_pressScreen = nullptr;
+    m_pressThumb = nullptr;
+    m_dragging = false;
+    m_zoom.pause();
+    m_zoomThumb = nullptr;
+    m_zoomScreen = nullptr;
+    m_hoverWindow = nullptr;
+    m_pressWindow = nullptr;
+    m_windowDragging = false;
+    m_dropThumb = nullptr;
+    m_windows.clear();
+    m_screens.clear();
 }
 
 void Expose::SurfaceDamaged(const LSurface *surface) noexcept

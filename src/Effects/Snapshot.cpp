@@ -491,10 +491,15 @@ Snapshot::Blur Snapshot::Backdrop(ToplevelRole &toplevel, LOutput *output, Int32
 }
 
 std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint viewPos, Int32 scale,
-                                       const SkIRect *subsurfaceClip, const Blur *lastBlur, Cache *cache) noexcept
+                                       const SkIRect *subsurfaceClip, const Blur *lastBlur, Cache *cache, SkScalar detail) noexcept
 {
     if (size.isEmpty() || surface.size().isEmpty() || !surface.image())
         return nullptr;
+
+    // Pixels per logical unit of the image (nodes are still baked for the output's scale: what they
+    // bake is shared with the screen)
+    detail = std::clamp(detail, 0.01f, 1.f);
+    const SkScalar res { SkScalar(scale) * detail };
 
     // Kept from the last time: only what it drew since is rendered again (nothing: as is)
     bool reuse { false };
@@ -518,7 +523,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
         {
             signature = Signature(surface, subsurfaceClip);
             reuse = cache->surface && cache->root == &surface && cache->size == size && cache->scale == scale &&
-                    cache->viewPos == viewPos && cache->signature == signature;
+                    cache->detail == detail && cache->viewPos == viewPos && cache->signature == signature;
 
             if (reuse && cache->pending.isEmpty())
             {
@@ -535,7 +540,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     // Its blurred background as last shown on screen (before rendering anything: see the docs),
     // in buffer pixels like the window captures (see ToplevelRole::imageCaptureFrameRequest())
     auto *blur { static_cast<SurfaceBlurManager*>(surface.backgroundBlur()) };
-    const SkISize px { size.width() * scale, size.height() * scale };
+    const SkISize px { std::max(1, Int32(size.width() * res)), std::max(1, Int32(size.height() * res)) };
     const SkRegion all { SkIRect::MakeSize(px) };
     std::shared_ptr<RSurface> backdrop;
 
@@ -552,7 +557,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
 
             SkCanvas &c { *pass->getCanvas() };
             c.save();
-            c.scale(scale, scale);
+            c.scale(res, res);
             c.translate(viewPos.x(), viewPos.y());
             bool drawn { false };
 
@@ -623,7 +628,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     aux.root.layout().setWidth(size.width());
     aux.root.layout().setHeight(size.height());
 
-    auto image { reuse ? cache->surface : RSurface::Make(size, scale, true) };
+    auto image { reuse ? cache->surface : RSurface::Make(size, res, true) };
     bool ok { false };
 
     // Kept: only where it drew (the target's own damage tracking doesn't apply: it's shared, and
@@ -633,6 +638,19 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     if (reuse)
     {
         cache->pending.translate(viewPos.x(), viewPos.y(), &refresh);
+
+        // Less than a pixel per unit: whole pixels around too (they blend what's next to them)
+        if (res < 1.f)
+        {
+            const Int32 pad { Int32(std::ceil(1.f / res)) + 1 };
+            SkRegion padded;
+
+            for (SkRegion::Iterator it(refresh); !it.done(); it.next())
+                padded.op(it.rect().makeOutset(pad, pad), SkRegion::kUnion_Op);
+
+            refresh = padded;
+        }
+
         refresh.op(SkIRect::MakeSize(size), SkRegion::kIntersect_Op);
     }
 
@@ -657,6 +675,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
             cache->root = &surface;
             cache->size = size;
             cache->scale = scale;
+            cache->detail = detail;
             cache->viewPos = viewPos;
             cache->signature = signature;
             cache->full = !reuse;
@@ -711,7 +730,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     RDrawImageInfo info {};
     info.image = image->image();
     info.src = SkRect::Make(size);
-    info.srcScale = scale;
+    info.srcScale = res;
     info.dst = SkIRect::MakeSize(px);
     info.minFilter = info.magFilter = RImageFilter::Linear;
     painter->drawImage(info, &all);
@@ -719,7 +738,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     return backdrop->image();
 }
 
-std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, SkIRect &margins, const Blur *blur, Cache *cache) noexcept
+std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, SkIRect &margins, const Blur *blur, Cache *cache, SkScalar detail) noexcept
 {
     auto *surface { static_cast<Surface*>(toplevel.surface()) };
     const Int32 titlebar { toplevel.titlebarHeight() };
@@ -743,5 +762,5 @@ std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, 
     const SkIRect &geo { toplevel.windowGeometry() };
     const SkIRect clip { (titlebar > 0 || geo.isEmpty()) ? SkIRect::MakeSize(surface->size()) : geo };
 
-    return View(*surface, size, SkIPoint::Make(margins.left(), titlebar + margins.top()), scale, &clip, blur, cache);
+    return View(*surface, size, SkIPoint::Make(margins.left(), titlebar + margins.top()), scale, &clip, blur, cache, detail);
 }

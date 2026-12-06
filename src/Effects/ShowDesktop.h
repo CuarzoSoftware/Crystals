@@ -161,7 +161,7 @@ private:
     ToplevelRole *windowAt(const SkPoint &pos) const noexcept;
     const Window *find(const LSurface *surface) const noexcept;
 
-    // Bottom to top. Kept until the next time (deactivated maybe in an animation step)
+    // Bottom to top. Freed on the next frame once left (deactivated maybe in an animation step)
     std::list<Window> m_windows;
     std::vector<std::unique_ptr<Screen>> m_screens;
     bool m_active { false };

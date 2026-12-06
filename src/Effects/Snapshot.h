@@ -54,6 +54,7 @@ namespace Snapshot
         const LSurface *root { nullptr };      ///< The surface it shows
         SkISize size {};                       ///< As given to View()
         Int32 scale { 0 };
+        SkScalar detail { 0.f };
         SkIPoint viewPos {};
         UInt64 signature { 0 };                ///< Of everything but its content (see the description)
         SkRegion pending;                      ///< Drew since the last snapshot (root surface coordinates)
@@ -106,7 +107,7 @@ namespace Snapshot
      * @param blur    If set, drawn under it instead of its current blurred background (see View()).
      */
     std::shared_ptr<RImage> Toplevel(ToplevelRole &toplevel, Int32 scale, SkIRect &margins, const Blur *blur = nullptr,
-                                     Cache *cache = nullptr) noexcept;
+                                     Cache *cache = nullptr, SkScalar detail = 1.f) noexcept;
 
     /**
      * @brief The view of @p surface (with its mapped subsurfaces, even if hidden with it) at
@@ -120,10 +121,12 @@ namespace Snapshot
      * @param cache If set, the image is kept there and only what changed is rendered again. The
      *              image returned is then the same one, updated in place: nodes showing it must be
      *              damaged (see Cache::nodeDamage()).
+     * @param detail Fraction of the resolution (size * scale) the image is rendered at: less than 1
+     *               for snapshots only shown small (e.g. Exposé's thumbnails).
      */
     std::shared_ptr<RImage> View(Surface &surface, SkISize size, SkIPoint viewPos, Int32 scale,
                                  const SkIRect *subsurfaceClip = nullptr, const Blur *blur = nullptr,
-                                 Cache *cache = nullptr) noexcept;
+                                 Cache *cache = nullptr, SkScalar detail = 1.f) noexcept;
 
     /// Releases the auxiliary scene (before the main scene is destroyed).
     void Clear() noexcept;

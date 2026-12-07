@@ -21,6 +21,7 @@ struct Settings
     bool tapToClick { false };
     bool naturalScrolling { true };
     bool workspaceSwipe { true }, expose { true }, showDesktop { true };
+    bool launchpad { true };
 };
 
 struct State
@@ -83,6 +84,8 @@ static Settings Load() noexcept
             st.expose = on;
         else if (key == "ShowDesktop")
             st.showDesktop = on;
+        else if (key == "Launchpad")
+            st.launchpad = on;
     }
 
     return st;
@@ -176,3 +179,4 @@ void TrackpadSettings::Clear() noexcept
 bool TrackpadSettings::WorkspaceSwipe() noexcept { return !s || s->settings.workspaceSwipe; }
 bool TrackpadSettings::Expose() noexcept { return !s || s->settings.expose; }
 bool TrackpadSettings::ShowDesktop() noexcept { return !s || s->settings.showDesktop; }
+bool TrackpadSettings::Launchpad() noexcept { return !s || s->settings.launchpad; }

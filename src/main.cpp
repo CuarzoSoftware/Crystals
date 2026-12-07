@@ -48,6 +48,7 @@ int main(void)
     LLauncher::launch("cz-shelf");
     LLauncher::launch("cz-desk");
     LLauncher::launch("cz-gazette"); // Notifications (optional, see the Cuarzo Framework's with_gazette)
+    LLauncher::launch("cz-launchpad --background"); // Hidden until F4, the four finger pinch or its dock tile (optional, with_launchpad)
 
     while (compositor.state() != LCompositor::Uninitialized)
         compositor.dispatch(-1);

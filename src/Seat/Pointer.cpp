@@ -27,6 +27,10 @@
 #include <cmath>
 #include <Core/Events/CZPointerSwipeBeginEvent.h>
 #include <Core/Events/CZPointerSwipeEndEvent.h>
+#include <Core/Events/CZPointerPinchBeginEvent.h>
+#include <Core/Events/CZPointerPinchUpdateEvent.h>
+#include <Core/Events/CZPointerPinchEndEvent.h>
+#include <Core/ShellBus.h>
 #include <Louvre/Seat/LDND.h>
 #include <Louvre/Roles/LToplevelMoveSession.h>
 #include <Louvre/Roles/LToplevelResizeSession.h>
@@ -403,4 +407,57 @@ void Pointer::pointerSwipeEndEvent(const CZPointerSwipeEndEvent &e)
     default:
         break;
     }
+}
+
+// A four finger pinch being followed: Launchpad's, not the clients'
+static bool s_launchpadPinch { false };
+static bool s_launchpadPinchDone { false }; // Shown or hidden already: once per pinch
+static constexpr Float32 PinchInScale { 0.8f };
+static constexpr Float32 PinchOutScale { 1.25f };
+
+void Pointer::pointerPinchBeginEvent(const CZPointerPinchBeginEvent &e)
+{
+    if (e.fingers != 4 || !TrackpadSettings::Launchpad() || SessionLockManager::IsLocked())
+    {
+        LPointer::pointerPinchBeginEvent(e);
+        return;
+    }
+
+    s_launchpadPinch = true;
+    s_launchpadPinchDone = false;
+}
+
+void Pointer::pointerPinchUpdateEvent(const CZPointerPinchUpdateEvent &e)
+{
+    if (!s_launchpadPinch)
+    {
+        LPointer::pointerPinchUpdateEvent(e);
+        return;
+    }
+
+    if (s_launchpadPinchDone)
+        return;
+
+    // The scale is relative to the fingers' distance when the pinch began
+    if (e.scale <= PinchInScale)
+    {
+        s_launchpadPinchDone = true;
+        ShellBus::Launchpad(ShellBus::LaunchpadAction::Show);
+    }
+    else if (e.scale >= PinchOutScale)
+    {
+        s_launchpadPinchDone = true;
+        ShellBus::Launchpad(ShellBus::LaunchpadAction::Hide);
+    }
+}
+
+void Pointer::pointerPinchEndEvent(const CZPointerPinchEndEvent &e)
+{
+    if (!s_launchpadPinch)
+    {
+        LPointer::pointerPinchEndEvent(e);
+        return;
+    }
+
+    s_launchpadPinch = false;
 }

@@ -17,6 +17,8 @@ struct libinput_device;
  * - TapToClick (false by default) and NaturalScrolling (true by default).
  * - WorkspaceSwipe, Expose and ShowDesktop (true by default): the three finger swipes (sideways,
  *   up and down, see Pointer). Those turned off go to the clients instead.
+ * - Launchpad (true by default): the four finger pinch that shows Launchpad (spreading them hides
+ *   it, see Pointer). Turned off, it goes to the clients instead.
  *
  * The first four are libinput settings, applied to the touchpads (DRM backend only).
  */
@@ -35,6 +37,9 @@ public:
     static bool WorkspaceSwipe() noexcept;
     static bool Expose() noexcept;
     static bool ShowDesktop() noexcept;
+
+    // The four finger pinch
+    static bool Launchpad() noexcept;
 };
 
 #endif // TRACKPADSETTINGS_H

@@ -34,6 +34,12 @@ public:
     /// Whether @p surface is (part of) a shell panel (a dock, the top bar).
     static bool IsShell(LSurface *surface) noexcept;
 
+    /// Layer surface scope of Launchpad: above the top bars, below the docks (see Scene).
+    static constexpr const char *LaunchpadScope { "cz-launchpad" };
+
+    /// Whether @p surface is (part of) Launchpad.
+    static bool IsLaunchpad(LSurface *surface) noexcept;
+
     /// Layer surface scopes of Gazette (notification banners and center): above the shell and Exposé.
     static constexpr const char *NotificationsScopePrefix { "cz-gazette" };
 

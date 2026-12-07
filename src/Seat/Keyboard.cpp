@@ -1,3 +1,6 @@
+#include <xkbcommon/xkbcommon-keysyms.h>
+#include <Louvre/LCompositor.h>
+#include <Core/Crystals.h>
 #include <Core/Events/CZKeyboardKeyEvent.h>
 #include <Core/CZCore.h>
 #include <Seat/Keyboard.h>
@@ -14,6 +17,7 @@
 #include <Effects/ShowDesktop.h>
 #include <Core/SessionLock.h>
 #include <Core/Screenshot.h>
+#include <Core/ShellBus.h>
 
 void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
 {
@@ -36,6 +40,49 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
     // Super+D (Show Desktop): never sent to clients
     if (Expose::KeyEvent(e) || Workspaces::KeyEvent(e) || ShowDesktop::KeyEvent(e))
         return;
+
+    // F4 alone: Launchpad (with a modifier it's the clients', e.g. Alt+F4). Never sent to clients
+    if (e.code == KEY_F4)
+    {
+        static bool taken { false };
+        const bool modifier { isKeyCodePressed(KEY_LEFTALT) || isKeyCodePressed(KEY_RIGHTALT) ||
+                              isKeyCodePressed(KEY_LEFTCTRL) || isKeyCodePressed(KEY_RIGHTCTRL) ||
+                              isKeyCodePressed(KEY_LEFTSHIFT) || isKeyCodePressed(KEY_RIGHTSHIFT) ||
+                              isKeyCodePressed(KEY_LEFTMETA) || isKeyCodePressed(KEY_RIGHTMETA) };
+
+        if (e.isPressed && !modifier)
+        {
+            if (!e.isRepeat && !taken)
+                ShellBus::Launchpad(ShellBus::LaunchpadAction::Toggle);
+
+            taken = true;
+            return;
+        }
+
+        // Its release too
+        if (!e.isPressed && taken)
+        {
+            taken = false;
+            return;
+        }
+    }
+
+    // Ctrl+Q (Louvre's default: the focused surface's client is disconnected): never the desktop
+    // shell (Desk, the top bar, the dock, notifications, Launchpad), which would be left without
+    // its surfaces. The key still reaches it.
+    if (!e.isPressed && focus() && (isKeyCodePressed(KEY_LEFTCTRL)) &&
+        (keySymbol(e.code) == XKB_KEY_q || keySymbol(e.code) == XKB_KEY_Q))
+    {
+        const LClient *client { focus()->client() };
+
+        for (LSurface *surface : compositor()->surfaces())
+            if (surface->client() == client && (Crystals::IsDesk(surface) || Crystals::IsShell(surface) ||
+                Crystals::IsNotifications(surface) || Crystals::IsLaunchpad(surface)))
+            {
+                sendKeyEvent(e);
+                return;
+            }
+    }
 
     LKeyboard::keyEvent(e);
     SSD::KeyEvent(e.code); // Alt: the green buttons maximize instead

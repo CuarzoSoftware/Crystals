@@ -1,8 +1,10 @@
 #include <Roles/ToplevelRole.h>
 #include <Core/Attention.h>
 #include <Core/Crystals.h>
+#include <Core/ShellBus.h>
 #include <Louvre/Seat/LSeat.h>
 #include <Roles/Surface.h>
+#include <Roles/LayerRole.h>
 #include <Effects/OpenFromIcon.h>
 #include <Scene/Scene.h>
 #include <Effects/TopbarAutoHide.h>
@@ -12,7 +14,7 @@
 #include <Effects/ResizeBlackout.h>
 #include <Effects/Snapshot.h>
 
-void Surface::damageChanged()           { view.syncDamage(); view.syncImage(); Snapshot::SurfaceDamaged(*this); TopbarAutoHide::SurfaceDamaged(this); Expose::SurfaceDamaged(this); ShowDesktop::SurfaceDamaged(this); }
+void Surface::damageChanged()           { view.syncDamage(); view.syncImage(); Snapshot::SurfaceDamaged(*this); TopbarAutoHide::SurfaceDamaged(this); Workspaces::SurfaceDamaged(this); Expose::SurfaceDamaged(this); ShowDesktop::SurfaceDamaged(this); }
 void Surface::opaqueRegionChanged()     { view.syncOpaqueRegion(); }
 void Surface::invisibleRegionChanged()  { view.syncInvisibleRegion(); }
 void Surface::inputRegionChanged()      { view.syncInputRegion(); }
@@ -82,6 +84,10 @@ void Surface::mappingChanged()
 
     view.syncVisibility();
 
+    // Exclusive ones take the keyboard while mapped, and give it back
+    if (layerRole())
+        static_cast<LayerRole*>(layerRole())->syncKeyboard();
+
     // Layer surfaces: their scope (desktop, shell) is known by now
     if (!parent() && !dndIcon() && !cursorRole())
         view.setParent(&GetScene()->containerFor(*this));
@@ -104,6 +110,7 @@ void Surface::mappingChanged()
             if (!role.mappedOnce)
             {
                 role.mappedOnce = true;
+                ShellBus::HideLaunchpad(); // Over the new window otherwise
                 OpenFromIcon::WindowMapped(role);
             }
             const bool launched { Attention::ConsumeUserLaunch(role.appId()) };

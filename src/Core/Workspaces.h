@@ -141,6 +141,9 @@ public:
 
     /// Called by Output::paintGL() around rendering (content of switching outputs only drawn on them).
     static void BeginRender(LOutput *output) noexcept;
+
+    /// A surface drew: Desk's mirrors follow it while they show (see updateDeskImage()).
+    static void SurfaceDamaged(LSurface *surface) noexcept;
     static void EndRender() noexcept;
 
     static void Clear() noexcept;
@@ -320,8 +323,10 @@ private:
     /// current one, or the first one if a fullscreen window's is shown (they aren't shown then).
     UInt32 defaultDesktop() const noexcept;
 
-    /// Takes a snapshot of the desktop (Desk) for the desktops it isn't drawn on.
+    /// Points the desktops' mirrors of Desk (shown where it isn't drawn while sliding) at its
+    /// current buffer. None without Desk, or with a single desktop.
     void updateDeskImage() noexcept;
+    void clearDeskImage() noexcept;
 
     UInt32 m_lastDesktopId { 0 }; // The last desktop shown
     void close(size_t index, Int64 switchTo, Float64 stiffness = SpringStiffness) noexcept;

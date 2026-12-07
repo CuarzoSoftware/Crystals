@@ -46,6 +46,7 @@ Crystals also supports screen sharing ([xdg-desktop-portal-cz](https://github.co
 | Ctrl+Super+Up/Down | Show/hide Exposé |
 | Ctrl+Super+Left/Right | Previous/next workspace |
 | Super+D | Show/hide the desktop |
+| F4 | Show/hide Launchpad (also a four-finger pinch; spreading the fingers hides it) |
 | Super+Space | Next keyboard layout (with several) |
 | Print Screen, Super+Shift+3 | Screenshot to the desktop |
 

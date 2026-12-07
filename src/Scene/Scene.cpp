@@ -27,7 +27,7 @@ Scene::Scene() noexcept
     for (auto &layer : layers)
         containers.push_back(&layer);
 
-    containers.insert(containers.end(), { &animations, &shell, &expose, &docks, &notifications, &popups, &top, &blackouts, &lock });
+    containers.insert(containers.end(), { &animations, &shell, &expose, &launchpad, &docks, &notifications, &popups, &top, &blackouts, &lock });
 
     for (AKContainer *container : containers)
     {
@@ -125,6 +125,9 @@ AKContainer &Scene::containerFor(LSurface &surface) noexcept
 
     if (Crystals::IsNotifications(&surface))
         return notifications;
+
+    if (Crystals::IsLaunchpad(&surface))
+        return launchpad;
 
     // The docks (Shelf) stay above Exposé, top bars go under its workspace bar
     if (Crystals::IsShell(&surface))

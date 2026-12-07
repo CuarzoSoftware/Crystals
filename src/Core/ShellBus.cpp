@@ -1,3 +1,4 @@
+#include <Louvre/LCompositor.h>
 #include <Core/ShellBus.h>
 #include <Core/Attention.h>
 #include <Core/Workspaces.h>
@@ -7,6 +8,9 @@
 #include <Effects/OpenFromIcon.h>
 #include <Louvre/Roles/LToplevelRole.h>
 #include <Louvre/Roles/LSurface.h>
+#include <Louvre/Cursor/LCursor.h>
+#include <Louvre/Seat/LOutput.h>
+#include <LLauncher.h>
 #include <unistd.h>
 #include <Core/CZBus.h>
 #include <systemd/sd-bus.h>
@@ -17,6 +21,7 @@ static std::shared_ptr<CZBus> s_bus; // Kept: the connection closes with its las
 static sd_bus_slot *s_launchedMatch {};
 static sd_bus_slot *s_startedMatch {};
 static sd_bus_slot *s_deskLaunchedMatch {};
+static sd_bus_slot *s_launchpadLaunchedMatch {};
 static sd_bus_slot *s_object {};
 
 // Only Desk may announce its windows
@@ -102,7 +107,10 @@ void ShellBus::Init() noexcept
             const char *appId {};
 
             if (sd_bus_message_read(m, "s", &appId) >= 0 && appId)
+            {
                 Attention::UserLaunched(appId);
+                HideLaunchpad();
+            }
 
             return 0;
         }, nullptr, nullptr);
@@ -114,6 +122,21 @@ void ShellBus::Init() noexcept
             const char *appId {};
 
             if (SentByDesk(m) && sd_bus_message_read(m, "s", &appId) >= 0 && appId)
+            {
+                Attention::UserLaunched(appId);
+                HideLaunchpad();
+            }
+
+            return 0;
+        }, nullptr, nullptr);
+
+    // Apps opened from Launchpad: the same
+    sd_bus_match_signal_async(s_bus->bus(), &s_launchpadLaunchedMatch, nullptr, "/org/cuarzo/Launchpad",
+        "org.cuarzo.Launchpad", "AppLaunched",
+        [](sd_bus_message *m, void *, sd_bus_error *) -> int {
+            const char *appId {};
+
+            if (sd_bus_message_read(m, "s", &appId) >= 0 && appId)
                 Attention::UserLaunched(appId);
 
             return 0;
@@ -144,7 +167,63 @@ void ShellBus::Clear() noexcept
     s_launchedMatch = sd_bus_slot_unref(s_launchedMatch);
     s_startedMatch = sd_bus_slot_unref(s_startedMatch);
     s_deskLaunchedMatch = sd_bus_slot_unref(s_deskLaunchedMatch);
+    s_launchpadLaunchedMatch = sd_bus_slot_unref(s_launchpadLaunchedMatch);
     s_bus.reset();
+}
+
+void ShellBus::HideLaunchpad() noexcept
+{
+    for (LSurface *surface : compositor()->surfaces())
+        if (surface->mapped() && !surface->parent() && Crystals::IsLaunchpad(surface))
+        {
+            Launchpad(LaunchpadAction::Hide);
+            return;
+        }
+}
+
+void ShellBus::Launchpad(LaunchpadAction action) noexcept
+{
+    const bool hide { action == LaunchpadAction::Hide };
+
+    // Not running (e.g. it crashed): started, which shows it
+    const auto start { [hide]{
+        if (!hide)
+            LLauncher::launch("cz-launchpad");
+    }};
+
+    if (!s_bus)
+    {
+        start();
+        return;
+    }
+
+    const std::string output { cursor() && cursor()->output() ? cursor()->output()->name() : std::string() };
+    sd_bus_message *call {};
+    int r { sd_bus_message_new_method_call(s_bus->bus(), &call, "org.cuarzo.Launchpad", "/org/cuarzo/Launchpad", "org.cuarzo.Launchpad",
+                                           hide ? "Hide" : action == LaunchpadAction::Show ? "Show" : "Toggle") };
+
+    if (r >= 0)
+        r = sd_bus_message_set_auto_start(call, false);
+
+    if (r >= 0 && !hide)
+        r = sd_bus_message_append(call, "s", output.c_str());
+
+    // No owner: the reply is an error
+    if (r >= 0)
+        r = sd_bus_call_async(s_bus->bus(), nullptr, call,
+            [](sd_bus_message *reply, void *userdata, sd_bus_error *) -> int {
+                if (sd_bus_message_is_method_error(reply, nullptr) && userdata)
+                    LLauncher::launch("cz-launchpad");
+
+                return 0;
+            }, hide ? nullptr : (void*)1, 2000000);
+
+    sd_bus_message_unref(call);
+
+    if (r < 0)
+        start();
+    else
+        sd_bus_flush(s_bus->bus());
 }
 
 void ShellBus::EmitAppAttention(const std::string &appId) noexcept

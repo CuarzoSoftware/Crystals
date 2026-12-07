@@ -23,6 +23,7 @@ using namespace CZ;
  * - animations: windows (un)minimizing, flying to/from the dock.
  * - shell: the desktop shell's top bars (Firmament's), above every other surface.
  * - expose: Exposé (see Expose), above the top bars, below the docks and popups.
+ * - launchpad: Launchpad, above the top bars (it covers them), below the docks.
  * - docks: the desktop shell's other panels (Shelf's docks), above Exposé (they keep working there).
  * - popups: popups (menus, tooltips) of any surface, above everything else (nested popups inside
  *   their parent popup). Input matches (see Seat::surfaceAt()).
@@ -59,6 +60,7 @@ public:
     AKContainer animations;
     AKContainer shell;
     AKContainer expose;
+    AKContainer launchpad;     ///< Launchpad: covers the top bars, the docks stay above it
     AKContainer docks;
     AKContainer notifications; ///< Gazette's banners and notification center (above Exposé and the docks)
     AKContainer popups;

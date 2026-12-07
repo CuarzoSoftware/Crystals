@@ -15,6 +15,7 @@
 #include <Core/CaptureManager.h>
 #include <Core/Log.h>
 #include <Scene/Scene.h>
+#include <Effects/TopbarAutoHide.h>
 
 #include <Roles/Surface.h>
 #include <Roles/SubsurfaceRole.h>
@@ -169,6 +170,17 @@ bool Crystals::IsShell(LSurface *surface) noexcept
     return false;
 }
 
+bool Crystals::IsLaunchpad(LSurface *surface) noexcept
+{
+    if (!surface)
+        return false;
+
+    if (surface->parent())
+        surface = surface->topmostParent();
+
+    return surface->layerRole() && surface->layerRole()->scope() == LaunchpadScope;
+}
+
 bool Crystals::IsNotifications(LSurface *surface) noexcept
 {
     if (!surface)
@@ -227,9 +239,16 @@ void Crystals::restack() noexcept
                 s->raise();
     };
 
-    // The shell above the rest of the overlay layer, the rest of the background layer above the desktop
-    raiseAll(LLayerOverlay, [](LSurface *s){ return IsShell(s); });
-    raiseAll(LLayerOverlay, [](LSurface *s){ return IsNotifications(s); }); // Above the shell (and Exposé)
+    // The shell above the rest of the overlay layer (as in Scene: top bars, Launchpad, docks,
+    // notifications), the rest of the background layer above the desktop
+    const auto isDock = [](LSurface *s){
+        return IsShell(s) && !(s->layerRole() && TopbarAutoHide::IsTopbar(*s->layerRole()));
+    };
+
+    raiseAll(LLayerOverlay, [](LSurface *s){ return IsShell(s) || IsLaunchpad(s) || IsNotifications(s); });
+    raiseAll(LLayerOverlay, [&](LSurface *s){ return IsLaunchpad(s) || isDock(s) || IsNotifications(s); });
+    raiseAll(LLayerOverlay, [&](LSurface *s){ return isDock(s) || IsNotifications(s); });
+    raiseAll(LLayerOverlay, [](LSurface *s){ return IsNotifications(s); });
     raiseAll(LLayerBackground, [](LSurface *s){ return !IsDesk(s); });
 
     m_restacking = false;

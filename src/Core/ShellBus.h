@@ -33,6 +33,12 @@
  * Desk emits, on /org/cuarzo/Desk (interface org.cuarzo.Desk):
  * - AppLaunched(s app id): the user opened an app (or a file with it) from the desktop or a folder
  *   window: like Shelf's (only Desk's own are taken).
+ *
+ * Launchpad (cz-launchpad) emits, on /org/cuarzo/Launchpad (interface org.cuarzo.Launchpad):
+ * - AppLaunched(s app id): the user opened an app from it: like Shelf's.
+ *
+ * And it's shown and hidden through its Toggle, Show and Hide methods (see Launchpad()): F4 and
+ * the four finger pinch (see Keyboard and Pointer).
  */
 class ShellBus
 {
@@ -44,6 +50,16 @@ public:
     static void EmitAppAttention(const std::string &appId) noexcept;
     static void EmitFullscreenChanged(bool fullscreen, const std::string &output) noexcept;
     static void EmitWorkspaceChanged(const std::string &output, UInt32 index) noexcept;
+
+    enum class LaunchpadAction { Toggle, Show, Hide };
+
+    /// Shows or hides Launchpad, on the screen the cursor is on. Started if it isn't running
+    /// (unless it's to hide it).
+    static void Launchpad(LaunchpadAction action) noexcept;
+
+    /// Hides Launchpad if it's shown: an app was opened from elsewhere (the dock, Desk), or a
+    /// window showed up or was activated.
+    static void HideLaunchpad() noexcept;
 };
 
 #endif // SHELLBUS_H

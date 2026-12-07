@@ -21,6 +21,7 @@
 #include <Effects/SurfaceBlurManager.h>
 #include <CZ/skia/core/SkCanvas.h>
 #include <Core/Crystals.h>
+#include <Core/ShellBus.h>
 #include <Louvre/Manager/LImageCaptureSession.h>
 #include <Louvre/Manager/LImageCaptureFrame.h>
 #include <Louvre/Roles/LSubsurfaceRole.h>
@@ -574,6 +575,9 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
     if (changes.has(StateChanged) && isActivated() && !prev.windowState.has(CZWinActivated))
     {
         auto *keyboard { seat()->keyboard() };
+
+        // A window shown or brought forward (e.g. from the dock) while Launchpad is: it goes away
+        ShellBus::HideLaunchpad();
 
         if (!keyboard->grab() && !surface()->hasKeyboardFocus() && !SessionLockManager::IsLocked())
             keyboard->setFocus(surface());

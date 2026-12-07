@@ -9,7 +9,6 @@
 #include <Effects/TopbarAutoHide.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
-#include <Effects/Snapshot.h>
 #include <Louvre/LCompositor.h>
 #include <Louvre/Seat/LSeat.h>
 #include <Louvre/Seat/LKeyboard.h>
@@ -87,6 +86,10 @@ Workspaces::Workspaces(Output &output) noexcept :
             m_pos = m_spring.to();
             removeClosed();
             onPosChanged();
+
+            // The mirrors aren't shown anymore: Desk's buffer isn't kept
+            if (!moving())
+                clearDeskImage();
         })
 {
     insert(0, nullptr); // The first desktop
@@ -310,12 +313,14 @@ Workspaces::Space &Workspaces::insert(size_t index, ToplevelRole *toplevel) noex
     }
     else
     {
-        // A desktop: the desktop's snapshot, where it isn't drawn (see onPosChanged())
+        // A desktop: a live mirror of Desk (its buffer, see updateDeskImage()), where it isn't
+        // drawn (see onPosChanged())
         space->desktopId = s_nextDesktopId++;
         auto image { std::make_unique<AKImage>(&GetScene()->backdrops) };
         space->deskImage = image.get();
-        image->enableAutoDamage(true);
-        image->setOpaque(true); // Desk is always opaque: what's behind isn't painted
+        image->enableAutoDamage(false); // Damaged when Desk draws (see SurfaceDamaged())
+        image->setSrcRectMode(AKImage::SrcRectMode::Custom);
+        image->setOpaque(true); // Desk is always opaque: all of it is, what's behind isn't painted
         space->backdrop = std::move(image);
 
         if (m_lastDesktopId == 0)
@@ -1073,32 +1078,66 @@ void Workspaces::updateDeskImage() noexcept
         if (space->deskImage)
             desktops++;
 
-    if (desktops < 2)
-    {
-        for (auto &space : m_spaces)
-            if (space->deskImage && space->deskImage->image())
-                space->deskImage->setImage(nullptr);
+    Surface *desk { nullptr };
 
+    if (desktops >= 2)
+        for (LSurface *s : compositor()->surfaces())
+            if (!s->parent() && s->mapped() && Crystals::IsDesk(s) && s->layerRole()->exclusiveOutput() == &m_output)
+                desk = static_cast<Surface*>(s);
+
+    // Nothing to mirror (a single desktop, or Desk is gone, e.g. it quit)
+    if (!desk || !desk->image())
+    {
+        clearDeskImage();
         return;
     }
 
-    LSurface *desk { nullptr };
-
-    for (LSurface *s : compositor()->surfaces())
-        if (!s->parent() && s->mapped() && Crystals::IsDesk(s) && s->layerRole()->exclusiveOutput() == &m_output)
-            desk = s;
-
-    if (!desk)
-        return;
-
-    auto image { Snapshot::View(*static_cast<Surface*>(desk), desk->size(), SkIPoint::Make(0, 0),
-                                std::max(1, Int32(std::ceil(m_output.scale())))) };
+    // Desk's own buffer, as it is now: nothing is rendered or copied (like the top bars' mirrors,
+    // see TopbarAutoHide). Its subsurfaces and popups aren't part of it.
+    const auto image { desk->image() };
+    const SkRect src { desk->srcRect() };
 
     for (auto &space : m_spaces)
         if (space->deskImage)
         {
-            space->deskImage->setImage(image);
+            space->deskImage->setCustomSrcRectScale(desk->scale()); // The rect is in surface coordinates
+            space->deskImage->setCustomSrcRect(src);
+
+            if (space->deskImage->image() != image)
+            {
+                space->deskImage->setImage(image);
+                space->deskImage->addDamage(AK_IRECT_INF);
+            }
+        }
+}
+
+void Workspaces::clearDeskImage() noexcept
+{
+    for (auto &space : m_spaces)
+        if (space->deskImage && space->deskImage->image())
+        {
+            space->deskImage->setImage(nullptr);
             space->deskImage->addDamage(AK_IRECT_INF);
+        }
+}
+
+void Workspaces::SurfaceDamaged(LSurface *surface) noexcept
+{
+    if (!Crystals::IsDesk(surface) || surface->parent())
+        return;
+
+    // Desk drew while its mirrors show: they follow (its buffer may be another one, or the same
+    // one with new content)
+    for (LOutput *output : compositor()->outputs())
+        if (Workspaces *ws { Existing(output) }; ws && ws->moving())
+        {
+            ws->updateDeskImage();
+
+            for (auto &space : ws->m_spaces)
+                if (space->deskImage && space->deskImage->image() && space->deskImage->visible())
+                    space->deskImage->addDamage(AK_IRECT_INF);
+
+            output->repaint();
         }
 }
 
@@ -1275,9 +1314,15 @@ void Workspaces::BeginRender(LOutput *output) noexcept
     // Backdrops of outputs switching workspaces only on them
     for (LOutput *o : compositor()->outputs())
         if (Workspaces *ws { Existing(o) }; ws && ws->moving())
+        {
+            // Desk's mirrors: its buffer as it is this frame
+            if (o == output)
+                ws->updateDeskImage();
+
             for (size_t i = 0; i < ws->m_spaces.size(); i++)
                 if (ws->m_spaces[i]->backdrop)
                     ws->m_spaces[i]->backdrop->setVisible(o == output && std::abs(Float64(i) - ws->m_pos) < 0.999);
+        }
 }
 
 void Workspaces::EndRender() noexcept

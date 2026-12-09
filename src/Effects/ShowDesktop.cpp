@@ -253,8 +253,12 @@ bool ShowDesktop::activate() noexcept
         }
     }
 
-    // A clipped layer per output, below the top bars and docks
-    AKContainer &parent { GetScene()->animations };
+    /* A clipped layer per output, at the bottom of the windows' layer: the windows it moves aside
+     * are hidden meanwhile, and one that appears meanwhile (e.g. a folder opened on the desktop,
+     * which makes them come back) is drawn above their snapshots, like it will be above the
+     * windows once they're back. In the animations layer (above every window), the snapshots
+     * coming back would cover it until they're gone. */
+    AKContainer &parent { GetScene()->layers[Scene::Middle] };
     const SkRegion empty;
 
     for (LOutput *o : compositor()->outputs())

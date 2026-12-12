@@ -32,6 +32,7 @@
 #include <Effects/DNDReturnAnimation.h>
 #include <Seat/Keyboard.h>
 #include <Core/SessionLock.h>
+#include <Core/SleepLock.h>
 
 #include <Effects/SurfaceBlurManager.h>
 #include <Effects/MinimizeAnimation.h>
@@ -90,6 +91,7 @@ void Crystals::initialized() noexcept
     ShellBus::Init();
     CaptureBus::Init(); // Screenshots (cz-screencapture), on ShellBus' connection
     KeyboardSettings::Init();
+    SleepLock::Init();          // Locks the session when the computer sleeps (System Settings › Lock Screen)
 
     if ((heaven = HNCompositor::GetOrMake()))
     {
@@ -313,6 +315,7 @@ void Crystals::uninitialized() noexcept
     CaptureBus::Clear();
     ShellBus::Clear();
     KeyboardSettings::Clear();
+    SleepLock::Clear();
     TrackpadSettings::Clear();
     MouseSettings::Clear();
     AccessibilitySettings::Clear();

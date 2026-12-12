@@ -1,3 +1,4 @@
+#include <Core/SessionLock.h>
 #include <Core/SessionState.h>
 #include <Core/Workspaces.h>
 #include <Core/Crystals.h>
@@ -336,6 +337,9 @@ void SessionState::Restore() noexcept
     TopbarAutoHide::UpdateAll();
     Workspaces::ScheduleReachable(); // Once the panels are back (another mode, a smaller display...)
     compositor()->repaintAllOutputs();
+
+    // Locked meanwhile (e.g. waking up from sleep): the lock screen types again
+    SessionLockManager::FocusLockSurface();
 
     Log(CZInfo, CZLN, "Session restored: {} window(s) back in place, {} moved from displays no longer connected", restored, moved);
 }

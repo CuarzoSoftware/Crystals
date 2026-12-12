@@ -1,3 +1,4 @@
+#include <Core/SleepLock.h>
 #include <Roles/ToplevelRole.h>
 #include <Louvre/Roles/LBaseSurfaceRole.h>
 #include <Core/CZCore.h>
@@ -251,6 +252,9 @@ void Output::paintGL()
      * and at its heartbeat. */
     if (core->hasRunningAnimations() && (!damage.isEmpty() || compositor()->outputs().empty() || compositor()->outputs().front() == this))
         repaint();
+
+    // Locking before sleeping: the computer sleeps once every output drew a locked frame
+    SleepLock::OutputPainted(this);
 }
 
 void Output::moveGL()

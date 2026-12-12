@@ -23,7 +23,8 @@ public:
 
     void stateChanged() override;
 
-    /// Whether the session is locked (also if the locking client died).
+    /// Whether the session is locked (also if the locking client died), or the desktop is hidden
+    /// waiting for the lock screen after sleeping (see SleepLock::HidingDesktop()).
     static bool IsLocked() noexcept;
 
     /// Whether @p surface is (part of) a surface of the locking client.
@@ -34,6 +35,15 @@ public:
 
     /// The lock surface that should have the keyboard focus: the cursor's output one, else any.
     static LSurface *FocusSurface() noexcept;
+
+    /**
+     * @brief Gives the keyboard to the lock surface (FocusSurface()) if locked and nothing of the
+     *        lock client has it.
+     *
+     * When a lock surface is mapped (e.g. on outputs plugged again after waking up from sleep or
+     * coming back from another TTY), the session is restored, and the computer wakes up.
+     */
+    static void FocusLockSurface() noexcept;
 };
 
 #endif // SESSIONLOCK_H

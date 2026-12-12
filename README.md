@@ -25,7 +25,7 @@ A macOS-like desktop for Linux. Crystals is the Wayland compositor of Cuarzo OS,
 - **Control Panel:** quick toggles (Wi-Fi, Dark Mode, ...), Wi-Fi networks, volume and sound devices, and Now Playing, from the menu bar.
 - **Color Scheme:** light and dark modes, switched instantly across the desktop and its apps.
 
-Crystals also supports screen sharing ([xdg-desktop-portal-cz](https://github.com/CuarzoSoftware/xdg-desktop-portal-cz)), a lock screen ([Doorman](https://github.com/CuarzoSoftware/Doorman)) and screenshots: press Print Screen or Super+Shift+3 to save one to the desktop.
+Crystals also supports screen sharing ([xdg-desktop-portal-cz](https://github.com/CuarzoSoftware/xdg-desktop-portal-cz)), a lock screen ([Doorman](https://github.com/CuarzoSoftware/Doorman)) (also locked when the computer sleeps: System Settings › Lock Screen) and screenshots: press Print Screen or Super+Shift+3 to save one to the desktop.
 
 ## Light Mode
 

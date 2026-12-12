@@ -1,5 +1,6 @@
 #include <Core/SessionLock.h>
 #include <Core/Log.h>
+#include <Core/SleepLock.h>
 #include <Scene/Scene.h>
 #include <Capture/CaptureUI.h>
 #include <Capture/FloatingThumbnail.h>
@@ -42,11 +43,28 @@ void SessionLockManager::stateChanged()
     // The locked frame (Louvre sends "locked" once every output presented it)
     for (LOutput *output : compositor()->outputs())
         output->repaint();
+
+    // Going to sleep: it waits for those frames
+    SleepLock::LockStateChanged();
 }
 
 bool SessionLockManager::IsLocked() noexcept
 {
-    return sessionLockManager() && sessionLockManager()->state() != Unlocked;
+    return (sessionLockManager() && sessionLockManager()->state() != Unlocked) || SleepLock::HidingDesktop();
+}
+
+void SessionLockManager::FocusLockSurface() noexcept
+{
+    if (!sessionLockManager() || sessionLockManager()->state() != Locked)
+        return;
+
+    LKeyboard *keyboard { seat()->keyboard() };
+
+    if (IsLockClientSurface(keyboard->focus()))
+        return;
+
+    if (LSurface *target { FocusSurface() })
+        keyboard->setFocus(target);
 }
 
 bool SessionLockManager::IsLockClientSurface(const LSurface *surface) noexcept

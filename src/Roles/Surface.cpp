@@ -1,3 +1,4 @@
+#include <Core/SessionLock.h>
 #include <Roles/ToplevelRole.h>
 #include <Core/Attention.h>
 #include <Core/Crystals.h>
@@ -83,6 +84,11 @@ void Surface::mappingChanged()
         static_cast<ToplevelRole*>(toplevel())->placeMapped();
 
     view.syncVisibility();
+
+    // A lock surface (e.g. on an output plugged again after sleeping): it gets the keyboard if the
+    // lock client hasn't it
+    if (mapped() && sessionLock())
+        SessionLockManager::FocusLockSurface();
 
     // Exclusive ones take the keyboard while mapped, and give it back
     if (layerRole())

@@ -1,6 +1,8 @@
 #include <Core/SessionLock.h>
 #include <Core/Log.h>
 #include <Scene/Scene.h>
+#include <Capture/CaptureUI.h>
+#include <Capture/FloatingThumbnail.h>
 #include <Louvre/LCompositor.h>
 #include <Louvre/Cursor/LCursor.h>
 #include <Louvre/Seat/LSeat.h>
@@ -22,6 +24,13 @@ void SessionLockManager::stateChanged()
 
     if (Scene *scene { GetScene() })
         scene->setLocked(locked);
+
+    // The screenshot interface closes (the thumbnail's screenshot is saved)
+    if (locked)
+    {
+        CaptureUI::Cancel();
+        FloatingThumbnail::Flush();
+    }
 
     if (!locked)
     {

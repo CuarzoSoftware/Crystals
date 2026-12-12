@@ -61,6 +61,11 @@ public:
 
     /// Black while its shell catches up with a new size (see resizeGL()).
     std::unique_ptr<ResizeBlackout> blackout;
+
+    /// Screen zoom (see Zoom): how much it's magnified (1: not at all), and the top-left corner of
+    /// the part magnified (compositor-global coordinates).
+    Float32 zoomFactor { 1.f };
+    SkPoint zoomOrigin {};
     /// Frames without trying direct scanout after it failed (see paintGL()).
     static constexpr UInt32 ScanoutCooldownFrames { 60 };
 
@@ -103,6 +108,7 @@ private:
     bool m_scanoutTried { false };
 
     SkIRect m_lastRect {}; // See resizeGL()
+    SkIRect m_lastViewport {}; // The part rendered on the previous frame (see paintGL(), Zoom)
     CZTransform m_lastTransform { CZTransform::Normal }; // See paintGL()
 };
 

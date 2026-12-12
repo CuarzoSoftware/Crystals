@@ -28,6 +28,7 @@ using namespace CZ;
  * - popups: popups (menus, tooltips) of any surface, above everything else (nested popups inside
  *   their parent popup). Input matches (see Seat::surfaceAt()).
  * - top: above everything (drag & drop icons).
+ * - capture: the screenshot interface (see CaptureUI) and floating thumbnail, above everything else.
  * - blackouts: black over outputs that changed size until their shell caught up (see ResizeBlackout).
  * - lock: the session lock surfaces. While locked, every other container is hidden (see
  *   setLocked() and SessionLockManager).
@@ -65,6 +66,8 @@ public:
     AKContainer notifications; ///< Gazette's banners and notification center (above Exposé and the docks)
     AKContainer popups;
     AKContainer top;
+    AKContainer capture;
+    AKContainer captureContent; ///< Inside capture: hidden while capturing (see Screenshot), capture is hidden while locked
     AKContainer blackouts;
     AKContainer lock;
     AKSolidColor unlockFade { CZAdaptiveColor(SK_ColorBLACK) };

@@ -4,6 +4,8 @@
 #include <Core/Types.h>
 #include <string>
 
+struct sd_bus;
+
 /**
  * @brief Crystals ↔ Shelf (the dock) and Desk, through the session bus.
  *
@@ -46,6 +48,9 @@ public:
     /// Connects and listens to Shelf (see Crystals' initialization).
     static void Init() noexcept;
     static void Clear() noexcept;
+
+    /// The session bus connection (nullptr if not connected), e.g. for CaptureBus.
+    static sd_bus *Bus() noexcept;
 
     static void EmitAppAttention(const std::string &appId) noexcept;
     static void EmitFullscreenChanged(bool fullscreen, const std::string &output) noexcept;

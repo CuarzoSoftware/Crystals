@@ -27,7 +27,7 @@ Scene::Scene() noexcept
     for (auto &layer : layers)
         containers.push_back(&layer);
 
-    containers.insert(containers.end(), { &animations, &shell, &expose, &launchpad, &docks, &notifications, &popups, &top, &blackouts, &lock });
+    containers.insert(containers.end(), { &animations, &shell, &expose, &launchpad, &docks, &notifications, &popups, &top, &capture, &blackouts, &lock });
 
     for (AKContainer *container : containers)
     {
@@ -36,8 +36,13 @@ Scene::Scene() noexcept
     }
 
     // Their surfaces (or animations) may be anywhere
-    for (AKContainer *container : { &backdrops, &layers[Overlay], &animations, &shell, &expose, &docks, &notifications, &popups, &top, &blackouts, &lock })
+    for (AKContainer *container : { &backdrops, &layers[Overlay], &animations, &shell, &expose, &docks, &notifications, &popups, &top, &capture, &blackouts, &lock })
         container->enableChildrenClipping(false);
+
+    // The capture interface: hidden while capturing, independently of the lock (see Screenshot)
+    captureContent.setParent(&capture);
+    captureContent.setInputRegion(&empty);
+    captureContent.enableChildrenClipping(false);
 
     // Above everything, hidden until unlocked
     unlockFade.setParent(&root);

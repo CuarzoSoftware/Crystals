@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+GenericName=Screenshot
+Comment=Take screenshots and record the screen (⇧⌘5)
+Exec=cz-screencapture -U
+Icon=accessories-screenshot
+Terminal=false
+StartupNotify=false
+Categories=Utility;Graphics;
+Keywords=screenshot;screen;capture;record;recording;video;

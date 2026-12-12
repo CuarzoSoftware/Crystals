@@ -47,6 +47,12 @@
 #include <Core/KeyboardSettings.h>
 #include <Core/TrackpadSettings.h>
 #include <Core/MouseSettings.h>
+#include <Core/AccessibilitySettings.h>
+#include <Capture/MainQueue.h>
+#include <Capture/CaptureBus.h>
+#include <Capture/CaptureUI.h>
+#include <Capture/FloatingThumbnail.h>
+#include <Capture/ScreenRecorder.h>
 
 #include <RResourceTracker.h>
 
@@ -68,18 +74,21 @@ void Crystals::initialized() noexcept
     // compositor locked). Before Kay uses it, which would create it in ABMode::Auto.
     assetBroker = ABCore::GetOrMake(ABMode::Local);
 
+    MainQueue::Init();
     app = AKApp::GetOrMake();
     scene = Scene::Make();
     initColorScheme();
     SSD::WarmUp(); // Not when the first decorated window appears (the font lookup stalls)
     TrackpadSettings::Init();
     MouseSettings::Init();
+    AccessibilitySettings::Init();
     GetSeat()->configureInputDevices();
     // Like LCompositor::initialized(), but the outputs as saved (see OutputConfig)
     loadCursorShapes();
     OutputConfig::InitializeOutputs();
     SoundSettings::PlayStartup();
     ShellBus::Init();
+    CaptureBus::Init(); // Screenshots (cz-screencapture), on ShellBus' connection
     KeyboardSettings::Init();
 
     if ((heaven = HNCompositor::GetOrMake()))
@@ -298,10 +307,15 @@ void Crystals::activateDesk() noexcept
 void Crystals::uninitialized() noexcept
 {
     Volume::Clear();
+    CaptureUI::Clear();
+    ScreenRecorder::Clear();    // The movie is saved first
+    FloatingThumbnail::Clear(); // Its screenshot too
+    CaptureBus::Clear();
     ShellBus::Clear();
     KeyboardSettings::Clear();
     TrackpadSettings::Clear();
     MouseSettings::Clear();
+    AccessibilitySettings::Clear();
     m_colorSchemeMonitor.reset();
     MinimizeAnimation::Clear();
     OpenFromIcon::Clear();
@@ -311,6 +325,7 @@ void Crystals::uninitialized() noexcept
     Workspaces::Clear();
     DNDReturnAnimation::Clear();
     SSDTheme::Clear();
+    MainQueue::Clear();
 }
 
 LFactoryObject *Crystals::createObjectRequest(LFactoryObject::Type objectType, const void *params)

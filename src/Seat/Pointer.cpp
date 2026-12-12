@@ -21,6 +21,10 @@
 #include <Core/Workspaces.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
+#include <Effects/Zoom.h>
+#include <Capture/CaptureUI.h>
+#include <Capture/FloatingThumbnail.h>
+#include <Capture/ScreenRecorder.h>
 #include <Core/TrackpadSettings.h>
 #include <Core/MouseSettings.h>
 #include <Core/Events/CZPointerScrollEvent.h>
@@ -60,6 +64,24 @@ static bool PointerSessionsActive() noexcept
 
 void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
+    // Zoomed (see Zoom): the cursor moves as fast on screen as without zoom, and the magnified part
+    // follows it (see Output::paintGL(), also when the cursor is hidden)
+    static bool slowed { false };
+
+    if (const Float32 factor { Zoom::CursorFactor() }; factor > 1.f && !slowed)
+    {
+        CZPointerMoveEvent slow { e };
+        slow.delta.scale(1.f / factor);
+        slowed = true;
+        pointerMoveEvent(slow);
+        slowed = false;
+
+        if (cursor()->output())
+            cursor()->output()->repaint();
+
+        return;
+    }
+
     // Locked: only the lock surfaces get it (Louvre's default, see Seat::surfaceAt())
     if (SessionLockManager::IsLocked())
     {
@@ -69,6 +91,33 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
             SetShapeCursor(CZCursorShape::Default);
 
         return;
+    }
+
+    // The screenshot interface takes the pointer (see CaptureUI)
+    if (CaptureUI::Active())
+    {
+        cursor()->move(e.delta.x(), e.delta.y());
+        setFocus(nullptr);
+        CaptureUI::PointerMove(cursor()->pos());
+        cursor()->repaintOutputs(true);
+        return;
+    }
+
+    // The floating thumbnail (after a screenshot) takes it while over it or dragged (see FloatingThumbnail)
+    if (FloatingThumbnail::Shown() && !draggingSurface() && !PointerSessionsActive() && !seat()->dnd()->dragging())
+    {
+        const SkPoint prev { cursor()->pos() };
+        cursor()->move(e.delta.x(), e.delta.y());
+
+        if (FloatingThumbnail::PointerMove(cursor()->pos()))
+        {
+            cursor()->repaintOutputs(true);
+            setFocus(nullptr);
+            SetShapeCursor(CZCursorShape::Default);
+            return;
+        }
+
+        cursor()->setPos(prev);
     }
 
     // Top bars hidden by fullscreen windows: revealed at the top edge, hidden when left. Dragging
@@ -198,6 +247,16 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
         return;
     }
 
+    // Shown in screen recordings
+    ScreenRecorder::PointerButton(e.pressed);
+
+    // The screenshot interface, the floating thumbnail
+    if (CaptureUI::PointerButton(e))
+        return;
+
+    if (!seat()->dnd()->dragging() && !draggingSurface() && FloatingThumbnail::PointerButton(e, cursor()->pos()))
+        return;
+
     if (!seat()->dnd()->dragging() && !draggingSurface() && Expose::PointerButton(e))
         return;
 
@@ -282,6 +341,14 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
 
 void Pointer::pointerScrollEvent(const CZPointerScrollEvent &e)
 {
+    // The screenshot interface takes the pointer
+    if (CaptureUI::Active())
+        return;
+
+    // Holding the modifier chosen for zooming (see Zoom)
+    if (Zoom::ScrollEvent(e))
+        return;
+
     const Float32 speed { MouseSettings::ScrollSpeed() };
     const bool wheel { e.source == CZPointerScrollEvent::Wheel || e.source == CZPointerScrollEvent::WheelLegacy || e.source == CZPointerScrollEvent::WheelTilt };
 

@@ -16,7 +16,8 @@
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
 #include <Core/SessionLock.h>
-#include <Core/Screenshot.h>
+#include <Capture/CaptureUI.h>
+#include <Capture/FloatingThumbnail.h>
 #include <Core/ShellBus.h>
 
 void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
@@ -32,9 +33,27 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
         return;
     }
 
-    // Print Screen, Super+Shift+3: screenshot to the desktop folder
-    if (Screenshot::KeyEvent(e))
+    // Screenshots and screen recordings (⇧⌘3, ⇧⌘4, ⇧⌘5, ⌃⌘Esc, Print Screen; Super is ⌘), and
+    // their interface while shown: never sent to clients (see CaptureUI)
+    if (CaptureUI::ShortcutKey(e) || CaptureUI::KeyEvent(e))
         return;
+
+    // Escape closes the floating thumbnail's menu (its release too)
+    {
+        static bool escapeTaken { false };
+
+        if (e.code == KEY_ESC && e.isPressed && !e.isRepeat && FloatingThumbnail::Escape())
+        {
+            escapeTaken = true;
+            return;
+        }
+
+        if (e.code == KEY_ESC && !e.isPressed && escapeTaken)
+        {
+            escapeTaken = false;
+            return;
+        }
+    }
 
     // Ctrl+Super+Up/Down (Exposé), Escape while it's shown, Ctrl+Super+Left/Right (workspaces),
     // Super+D (Show Desktop): never sent to clients

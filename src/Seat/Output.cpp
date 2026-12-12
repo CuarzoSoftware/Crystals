@@ -19,8 +19,10 @@
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
 #include <Effects/TopbarAutoHide.h>
+#include <Effects/Zoom.h>
 #include <Core/SessionLock.h>
-#include <Core/Screenshot.h>
+#include <Capture/Screenshot.h>
+#include <Capture/ScreenRecorder.h>
 #include <Core/CZLinearAnimation.h>
 #include <Core/CZEase.h>
 #include <Core/Log.h>
@@ -86,13 +88,18 @@ void Output::paintGL()
     ShowDesktop::ProcessPending(*this);
     FullscreenAnimation::ProcessPending();
 
-    // Before laying out the scene: it may be presented directly (see scanoutCandidate())
+    // Zoomed (see Zoom): only part of it is rendered, magnified to the whole screen. Before the
+    // cursor is placed (Louvre paints it there, magnified)
+    const SkIRect viewport { Zoom::Viewport(*this) };
+    const bool zoomed { !zoomRect().isEmpty() };
+
+    // Before laying out the scene: it may be presented directly (see scanoutCandidate()), not zoomed
     updateScanoutFeedback();
-    Surface *scanoutSurface { scanoutCandidate() };
+    Surface *scanoutSurface { zoomed ? nullptr : scanoutCandidate() };
 
     auto surface { RSurface::WrapImage(image()) };
     surface->setGeometry({
-        .viewport = SkRect::Make(rect()),
+        .viewport = SkRect::Make(viewport),
         .dst = SkRect::Make(image()->size()),
         .transform = transform()
     });
@@ -111,9 +118,32 @@ void Output::paintGL()
     target->setBakedNodesScale(scale());
     target->outDamage = &damage;
 
+    // Another part shown (zoomed, see Zoom): the previous frames' content is somewhere else
+    if (viewport != m_lastViewport)
+    {
+        m_lastViewport = viewport;
+        target->age = 0;
+    }
+
+    // Zoomed: the target's coordinates are the viewport's, the screen's are magnified
+    const SkScalar zoomX { SkScalar(rect().width()) / SkScalar(viewport.width()) };
+    const SkScalar zoomY { SkScalar(rect().height()) / SkScalar(viewport.height()) };
+    const auto mapRegion = [](const SkRegion &region, SkScalar sx, SkScalar sy) {
+        SkRegion mapped;
+
+        for (SkRegion::Iterator it(region); !it.done(); it.next())
+        {
+            const SkIRect &r { it.rect() };
+            mapped.op(SkRect::MakeLTRB(r.left() * sx, r.top() * sy, r.right() * sx, r.bottom() * sy).roundOut(), SkRegion::kUnion_Op);
+        }
+
+        return mapped;
+    };
+
     // Without a cursor plane Louvre paints the cursor on top: what was under it must be repainted
     // (empty while oversampling, Louvre restores it then).
-    target->inDamage = &softwareCursorDamage();
+    const SkRegion zoomedCursorDamage { zoomed ? mapRegion(softwareCursorDamage(), 1.f / zoomX, 1.f / zoomY) : SkRegion() };
+    target->inDamage = zoomed ? &zoomedCursorDamage : &softwareCursorDamage();
 
     /* A fullscreen window that may be presented directly: the scene is only laid out (empty clip,
      * nothing is drawn), to check nothing visible is on top of it. If it can't be, the frame is
@@ -191,11 +221,22 @@ void Output::paintGL()
         m_lastScanoutMessage = "off";
     }
 
+    // What changed, in screen coordinates
+    if (zoomed)
+    {
+        damage = mapRegion(damage, zoomX, zoomY);
+        damage.op(SkIRect::MakeSize(size()), SkRegion::kIntersect_Op);
+    }
+
     Workspaces::EndRender();
 
-    // Requested (see Screenshot::Take()): this frame as shown, without the cursor (never scanned out then)
+    // Requested (see Screenshot::Take()), or recorded (see ScreenRecorder): this frame as shown,
+    // without the cursor (never scanned out then)
     if (!scannedOut)
+    {
         Screenshot::Capture(*this);
+        ScreenRecorder::Capture(*this);
+    }
 
     handleSurfaceCallbacks();
     updateCapturedBlurs();
@@ -299,6 +340,7 @@ void Output::availableGeometryChanged()
 
 void Output::uninitializeGL()
 {
+    ScreenRecorder::OutputRemoved(*this);
     blackout.reset();
     res.reset();
 }
@@ -481,6 +523,12 @@ Surface *Output::scanoutCandidate() noexcept
     if (Screenshot::Pending(*this))
     {
         logScanoutBlocker("a screenshot is pending");
+        return nullptr;
+    }
+
+    if (ScreenRecorder::Pending(*this))
+    {
+        logScanoutBlocker("it's being recorded");
         return nullptr;
     }
 

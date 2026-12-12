@@ -52,6 +52,9 @@ public:
     SSD(ToplevelRole &toplevel) noexcept;
     ~SSD();
 
+    /// The window it decorates.
+    ToplevelRole &toplevel() const noexcept { return m_toplevel; }
+
     /// Re-lays out the decorations around the content and applies the activation state.
     void update() noexcept;
 

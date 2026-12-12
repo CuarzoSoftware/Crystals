@@ -161,6 +161,11 @@ void ShellBus::Init() noexcept
     sd_bus_flush(s_bus->bus());
 }
 
+sd_bus *ShellBus::Bus() noexcept
+{
+    return s_bus ? s_bus->bus() : nullptr;
+}
+
 void ShellBus::Clear() noexcept
 {
     s_object = sd_bus_slot_unref(s_object);

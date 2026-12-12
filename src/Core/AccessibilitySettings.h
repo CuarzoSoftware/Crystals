@@ -13,7 +13,7 @@
  *
  * - ScrollZoom (false by default): scrolling while holding ZoomModifier zooms the screen under the
  *   cursor in and out (see Zoom). Turned off, the zoomed screens go back to normal.
- * - ZoomModifier: `Control` (the default), `Alt` or `Super`.
+ * - ZoomModifier: `Super` (the default), `Control` or `Alt`.
  */
 class AccessibilitySettings
 {

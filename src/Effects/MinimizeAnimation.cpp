@@ -94,7 +94,14 @@ MinimizeAnimation::MinimizeAnimation(LToplevelRole &toplevel, bool minimizing, c
 
             // Show the unminimized window again (see HidesSurface()).
             if (m_toplevel)
+            {
                 static_cast<Surface*>(m_toplevel->surface())->view.syncVisibility();
+
+                // Its client may be waiting for a frame callback since it was minimized: let it
+                // draw again, keeping its damage (not rendered yet)
+                if (!m_minimizing)
+                    m_toplevel->surface()->requestNextFrame(false);
+            }
 
             compositor()->repaintAllOutputs();
         })

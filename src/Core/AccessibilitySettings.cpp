@@ -15,7 +15,7 @@ namespace
 struct Settings
 {
     bool scrollZoom { false };
-    AccessibilitySettings::Modifier zoomModifier { AccessibilitySettings::Modifier::Control };
+    AccessibilitySettings::Modifier zoomModifier { AccessibilitySettings::Modifier::Super };
 };
 
 struct State
@@ -69,10 +69,10 @@ static Settings Load() noexcept
         {
             if (value == "Alt")
                 st.zoomModifier = AccessibilitySettings::Modifier::Alt;
-            else if (value == "Super")
-                st.zoomModifier = AccessibilitySettings::Modifier::Super;
-            else
+            else if (value == "Control")
                 st.zoomModifier = AccessibilitySettings::Modifier::Control;
+            else
+                st.zoomModifier = AccessibilitySettings::Modifier::Super;
         }
     }
 
@@ -141,5 +141,5 @@ bool AccessibilitySettings::ScrollZoom() noexcept
 
 AccessibilitySettings::Modifier AccessibilitySettings::ZoomModifier() noexcept
 {
-    return s ? s->settings.zoomModifier : Modifier::Control;
+    return s ? s->settings.zoomModifier : Modifier::Super;
 }

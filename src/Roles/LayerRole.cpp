@@ -106,7 +106,7 @@ void LayerRole::stateChanged(CZBitset<Changes> changes, const State &prev) noexc
     // The scope may have changed (desktop, shell)
     if (auto *surf { static_cast<Surface*>(surface()) }; surf && !surf->parent())
     {
-        surf->view.setParent(&GetScene()->containerFor(*surf));
+        surf->setRootParent(&GetScene()->containerFor(*surf));
         surf->view.syncOpaqueRegion(); // The desktop: always opaque
     }
 

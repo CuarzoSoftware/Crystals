@@ -60,7 +60,7 @@ void Surface::parentChanged() noexcept
         switch (roleId())
         {
         case Role::Toplevel:
-            view.setParent(&GetScene()->containerFor(*this));
+            setRootParent(&GetScene()->containerFor(*this));
             break;
         case Role::Popup:
             view.setParent(nullptr);
@@ -96,7 +96,7 @@ void Surface::mappingChanged()
 
     // Layer surfaces: their scope (desktop, shell) is known by now
     if (!parent() && !dndIcon() && !cursorRole())
-        view.setParent(&GetScene()->containerFor(*this));
+        setRootParent(&GetScene()->containerFor(*this));
 
     GetCompositor()->restack();
 
@@ -154,12 +154,37 @@ void Surface::mappingChanged()
         GetCompositor()->updateActiveHeavenClient();
 }
 
+void Surface::initWorkspaceClip() noexcept
+{
+    const SkRegion empty;
+    workspaceClip.setInputRegion(&empty); // Pure structure (see Scene)
+    workspaceClip.layout().setPositionType(YGPositionTypeAbsolute);
+    workspaceClip.enableChildrenClipping(false);
+}
+
+void Surface::setRootParent(AKNode *container) noexcept
+{
+    // A window: inside its workspace clip
+    if (container && toplevel() && !parent())
+    {
+        workspaceClip.setParent(container);
+        view.setParent(&workspaceClip);
+    }
+    else
+    {
+        view.setParent(container);
+        workspaceClip.setParent(nullptr);
+    }
+
+    view.syncPos(); // Its position is relative to the clip, if in it
+}
+
 void Surface::raised() noexcept
 {
     if (parent() || dndIcon())
         return;
 
-    view.setParent(&GetScene()->containerFor(*this));
+    setRootParent(&GetScene()->containerFor(*this));
     GetCompositor()->restack();
     TopbarAutoHide::UpdateAll(); // The topmost window of an output may have changed
 }
@@ -169,7 +194,7 @@ void Surface::layerChanged() noexcept
     if (parent() || dndIcon())
         return;
 
-    view.setParent(&GetScene()->containerFor(*this));
+    setRootParent(&GetScene()->containerFor(*this));
     GetCompositor()->restack();
     TopbarAutoHide::UpdateAll();
 }

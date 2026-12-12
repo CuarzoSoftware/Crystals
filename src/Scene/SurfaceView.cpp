@@ -16,6 +16,7 @@
 #include <cmath>
 #include <Louvre/LCompositor.h>
 #include <Louvre/Seat/LOutput.h>
+#include <Seat/Output.h>
 
 SurfaceView::SurfaceView(Surface &surface) noexcept :
     AKContainer(YGFlexDirectionColumn, false, &GetScene()->layers[LLayerMiddle]),
@@ -129,13 +130,95 @@ void SurfaceView::syncPieces() noexcept
     bottomRight.setMask(SSDTheme::CornerMask(scale, false));
 }
 
+/* Where the windows of @p own's workspaces may be drawn (in @p clip): not on the other outputs
+ * showing a fullscreen window (also while sliding to or from one), e.g. a window dragged across
+ * outputs, partly over one of them. Each such output cuts away the side of the layout it's on
+ * (relative to @p own), so it's a rect. False if none is in the way. */
+static bool ClipAwayFromFullscreens(const LOutput &own, SkIRect *clip) noexcept
+{
+    SkIRect all { SkIRect::MakeEmpty() };
+
+    for (LOutput *o : compositor()->outputs())
+        all.join(o->rect());
+
+    SkIRect r { all };
+    const SkIRect &a { own.rect() };
+
+    for (LOutput *o : compositor()->outputs())
+    {
+        if (o == &own)
+            continue;
+
+        const Workspaces *ws { static_cast<Output*>(o)->workspaces.get() };
+
+        if (!ws || !ws->showsFullscreen())
+            continue;
+
+        const SkIRect &b { o->rect() };
+
+        if (a.right() <= b.left())
+            r.fRight = std::min(r.fRight, b.left());
+        else if (a.left() >= b.right())
+            r.fLeft = std::max(r.fLeft, b.right());
+        else if (a.bottom() <= b.top())
+            r.fBottom = std::min(r.fBottom, b.top());
+        else if (a.top() >= b.bottom())
+            r.fTop = std::max(r.fTop, b.bottom());
+        // Else overlapping outputs (e.g. mirrored): nothing to cut
+    }
+
+    if (r == all || r.isEmpty())
+        return false;
+
+    *clip = r;
+    return true;
+}
+
 void SurfaceView::syncPos() noexcept
 {
     if (surface.subsurface())
         return;
 
     // Where its workspace is (sliding, or parked away while not shown: see Workspaces)
-    const SkIPoint pos { surface.rolePos() + Workspaces::ViewOffset(&surface) };
+    SkIPoint pos { surface.rolePos() + Workspaces::ViewOffset(&surface) };
+
+    // A window, inside its workspace clip (see Surface::workspaceClip): while its output switches
+    // workspaces, it covers the workspace and clips it; else it covers its parent and clips nothing
+    if (parent() == &surface.workspaceClip)
+    {
+        AKContainer &clip { surface.workspaceClip };
+        size_t index { 0 };
+        const Workspaces *ws { Workspaces::Find(&surface, &index) };
+
+        if (ws && ws->moving())
+        {
+            const SkIRect r { ws->workspaceRect(index) };
+            clip.layout().setPosition(YGEdgeLeft, r.x());
+            clip.layout().setPosition(YGEdgeTop, r.y());
+            clip.layout().setWidth(r.width());
+            clip.layout().setHeight(r.height());
+            clip.enableChildrenClipping(true);
+            pos -= r.topLeft();
+        }
+        else if (SkIRect r; ws && ClipAwayFromFullscreens(ws->output(), &r))
+        {
+            clip.layout().setPosition(YGEdgeLeft, r.x());
+            clip.layout().setPosition(YGEdgeTop, r.y());
+            clip.layout().setWidth(r.width());
+            clip.layout().setHeight(r.height());
+            clip.enableChildrenClipping(true);
+            pos -= r.topLeft();
+        }
+        else
+        {
+            clip.layout().setPosition(YGEdgeLeft, 0.f);
+            clip.layout().setPosition(YGEdgeTop, 0.f);
+            clip.layout().setWidthPercent(100.f);
+            clip.layout().setHeightPercent(100.f);
+            clip.enableChildrenClipping(false);
+        }
+    }
+
     layout().setPosition(YGEdgeLeft, pos.x());
     layout().setPosition(YGEdgeTop, pos.y());
 }

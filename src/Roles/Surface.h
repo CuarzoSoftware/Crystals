@@ -13,6 +13,7 @@ public:
     {
         log = Log.newWithContext("Surface");
         log(CZTrace, CZLN, "Surface created");
+        initWorkspaceClip();
     };
 
     void damageChanged() override;
@@ -33,6 +34,27 @@ public:
     void raised() noexcept override;
     void layerChanged() noexcept override;
 
+private:
+    void initWorkspaceClip() noexcept;
+public:
+
+    /**
+     * @brief Sets the parent of a parentless surface's view (e.g. its layer's container, see
+     *        Scene::containerFor()), or none.
+     *
+     * A window's view goes inside workspaceClip, which goes there instead.
+     */
+    void setRootParent(AKNode *container) noexcept;
+
+    /**
+     * @brief Holds a window's view (see setRootParent()): while its output switches workspaces,
+     *        it covers its workspace (Workspaces::workspaceRect()) and clips the window to it, so
+     *        what's off its workspace (past the screen's edges) isn't seen sliding in. Otherwise it
+     *        doesn't clip (a window may span several outputs). See SurfaceView::syncPos().
+     *
+     * Declared before the view: destroyed after it.
+     */
+    AKContainer workspaceClip;
     SurfaceView view { *this };
     CZLogger log;
 };

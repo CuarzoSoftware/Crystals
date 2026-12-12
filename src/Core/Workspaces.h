@@ -35,7 +35,8 @@
  *
  * Windows of workspaces not shown are moved far away (ParkOffset(), applied through their role
  * position so input never reaches them) and not drawn. While sliding, views are drawn at their
- * workspace's place (ViewOffset()); content of an output switching workspaces is only drawn on it.
+ * workspace's place (ViewOffset()), each window clipped to its workspace (see Surface::workspaceClip);
+ * content of an output switching workspaces is only drawn on it.
  *
  * All of it runs on the main thread, except the drawing helpers called from Output::paintGL().
  */
@@ -298,8 +299,15 @@ public:
     /// Where workspace @p index is drawn now, horizontally relative to the output (0 when shown).
     Int32 slideX(size_t index) const noexcept;
 
+    /// Where workspace @p index is drawn now: the output's rect, moved by slideX().
+    SkIRect workspaceRect(size_t index) const noexcept;
+
     /// The shown position (m_current once settled, fractional while sliding).
     Float64 pos() const noexcept { return m_pos; }
+
+    /// Whether a fullscreen window's workspace is (at least partly) in view: the output shows no
+    /// other window then (see SurfaceView::syncPos()).
+    bool showsFullscreen() const noexcept;
 
 private:
     struct Space

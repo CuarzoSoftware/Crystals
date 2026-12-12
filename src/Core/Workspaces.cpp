@@ -269,6 +269,20 @@ Int32 Workspaces::slideX(size_t index) const noexcept
     return Int32(std::lround((Float64(index) - m_pos) * (m_output.rect().width() + Gap)));
 }
 
+SkIRect Workspaces::workspaceRect(size_t index) const noexcept
+{
+    return m_output.rect().makeOffset(slideX(index), 0);
+}
+
+bool Workspaces::showsFullscreen() const noexcept
+{
+    for (size_t i = 0; i < m_spaces.size(); i++)
+        if (!isDesktop(i) && std::abs(Float64(i) - m_pos) < 0.999)
+            return true;
+
+    return false;
+}
+
 SkIPoint Workspaces::ViewOffset(const LSurface *surface) noexcept
 {
     size_t index;

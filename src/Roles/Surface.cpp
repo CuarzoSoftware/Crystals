@@ -74,6 +74,12 @@ void Surface::parentChanged() noexcept
     }
 }
 
+// Its outputs decide again whether to turn v-sync off (see Output::syncVSync())
+void Surface::prefersVSyncChanged()
+{
+    repaintOutputs();
+}
+
 void Surface::mappingChanged()
 {
     LSurface::mappingChanged();

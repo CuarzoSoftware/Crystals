@@ -62,6 +62,8 @@ GraphicsSettings GraphicsSettings::Load(const std::filesystem::path &path) noexc
             s.directScanout = value == "true" || value == "1";
         else if (key == "DRMAPI")
             s.legacyAPI = value == "legacy";
+        else if (key == "LegacyCursor")
+            s.legacyCursor = value == "true" || value == "1";
     }
 
     return s;
@@ -90,7 +92,8 @@ void GraphicsSettings::save(const std::filesystem::path &path) const noexcept
              << "GraphicsAPI=" << graphicsAPI << "\n"
              << "Buffering=" << buffering << "\n"
              << "DirectScanout=" << (directScanout ? "true" : "false") << "\n"
-             << "DRMAPI=" << (legacyAPI ? "legacy" : "atomic") << "\n";
+             << "DRMAPI=" << (legacyAPI ? "legacy" : "atomic") << "\n"
+             << "LegacyCursor=" << (legacyCursor ? "true" : "false") << "\n";
     }
 
     std::filesystem::rename(tmp, path, ec);
@@ -118,6 +121,8 @@ void GraphicsSettings::Apply() noexcept
 
     if (s.legacyAPI)
         setenv("CZ_SRM_FORCE_LEGACY_API", "1", 0);
+
+    setenv("CZ_SRM_FORCE_LEGACY_CURSOR", s.legacyCursor ? "1" : "0", 0);
 
     // What this session runs with (see System Settings)
     s.save(AppliedPath());

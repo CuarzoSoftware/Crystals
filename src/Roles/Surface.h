@@ -30,6 +30,7 @@ public:
     void roleChanged() noexcept override;
     void parentChanged() noexcept override;
     void mappingChanged() override;
+    void prefersVSyncChanged() override;
 
     void raised() noexcept override;
     void layerChanged() noexcept override;

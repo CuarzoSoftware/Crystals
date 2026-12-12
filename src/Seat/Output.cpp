@@ -76,6 +76,8 @@ void Output::paintGL()
     // Content of outputs switching workspaces is only drawn on them
     Workspaces::BeginRender(this);
 
+    syncVSync();
+
     res->ignoreKayRepaintCalls = true;
     syncSurfaceViews();
     TopbarAutoHide::SyncMirrors(this);
@@ -373,6 +375,25 @@ void Output::updateLayers() noexcept
         res->layers[i].layout().setWidth(rect().width());
         res->layers[i].layout().setHeight(rect().height());
     }
+}
+
+void Output::syncVSync() noexcept
+{
+    bool vsync { true };
+
+    if (canDisableVSync() && workspaces && !workspaces->moving() && !SessionLockManager::IsLocked() &&
+        !Expose::Active() && !ShowDesktop::Active() && zoomRect().isEmpty())
+    {
+        if (ToplevelRole *toplevel { workspaces->currentFullscreen() })
+        {
+            LSurface *surface { toplevel->surface() };
+            vsync = !surface || !surface->mapped() || surface->prefersVSync() ||
+                    FullscreenAnimation::HidesSurface(surface) || FullscreenAnimation::WantsFrames(surface);
+        }
+    }
+
+    if (vsync != isVSyncEnabled() && enableVSync(vsync))
+        Log(CZDebug, "[{}] V-sync {}", name(), vsync ? "on" : "off (asked by the fullscreen window)");
 }
 
 void Output::syncSurfaceViews() noexcept

@@ -48,6 +48,10 @@ public:
     void initLayers() noexcept;
     void updateLayers() noexcept;
     void syncSurfaceViews() noexcept;
+
+    /// V-sync is turned off while it only shows a fullscreen window that asks for it (tearing
+    /// control), not sliding to or from another workspace, nor under an effect; on otherwise.
+    void syncVSync() noexcept;
     void handleSurfaceCallbacks() noexcept;
     void updateCapturedBlurs() noexcept;
 

@@ -16,6 +16,9 @@
  * - `Buffering`: 2 or 3 images per screen (`CZ_SRM_BUFFERING`).
  * - `DirectScanout`: whether fullscreen windows may be presented directly (`CZ_SRM_DISABLE_DIRECT_SCANOUT`).
  * - `DRMAPI`: `atomic` or `legacy` (`CZ_SRM_FORCE_LEGACY_API`).
+ * - `LegacyCursor`: whether the cursor is moved with the legacy cursor calls, right away, instead of
+ *   atomic commits (`CZ_SRM_FORCE_LEGACY_CURSOR`). On by default: with the atomic ones, a screen of
+ *   another card the cursor moves on may make the main card's screens glitch.
  *
  * Environment variables already set (e.g. by the session script) take precedence. What was read is
  * copied to `$XDG_RUNTIME_DIR/cz-crystals/graphics.conf`: System Settings compares both to tell
@@ -28,6 +31,7 @@ struct GraphicsSettings
     int buffering { 3 };
     bool directScanout { true };
     bool legacyAPI { false };
+    bool legacyCursor { true };
 
     static std::filesystem::path FilePath() noexcept;
     static std::filesystem::path AppliedPath() noexcept;

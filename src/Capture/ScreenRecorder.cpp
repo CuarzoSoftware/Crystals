@@ -249,6 +249,7 @@ ScreenRecorder::Request ScreenRecorder::FromSettings() noexcept
     const CaptureSettings s { CaptureSettings::Load() };
     Request req;
     req.audio = s.audio;
+    req.fps = s.frameRate;
     req.clicks = s.showClicks;
     req.thumbnail = s.showThumbnail;
     req.open = s.target == CaptureSettings::Target::Preview;
@@ -318,6 +319,9 @@ bool ScreenRecorder::Start(Request req) noexcept
 
     std::vector<std::string> args { "cz-screenrecord", "--output", output->name(),
         "--crop", std::format("{},{},{},{}", crop.x(), crop.y(), crop.width(), crop.height()) };
+
+    args.push_back("--fps");
+    args.push_back(std::to_string(std::max(0, req.fps)));
 
     if (req.audio)
         args.push_back("--audio");

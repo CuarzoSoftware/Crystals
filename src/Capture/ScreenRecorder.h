@@ -31,6 +31,7 @@ namespace ScreenRecorder
         std::string output {};               ///< The output to record (its name). Empty: the cursor's
         SkIRect rect {};                  ///< A portion of it (global coordinates). Empty: all of it
         bool audio { false };             ///< The default microphone
+        Int32 fps { 30 };                 ///< At most this many frames per second (0: the screen's refresh rate)
         bool clicks { false };            ///< Mouse clicks shown
         bool cursor { true };             ///< The mouse pointer shown
         std::filesystem::path file {};       ///< Empty: from the settings (folder, name)

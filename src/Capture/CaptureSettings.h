@@ -33,6 +33,8 @@
  * - `disable-sound`: `true` doesn't play the shutter sound (false by default).
  * - `timer`: seconds to wait before capturing from the toolbar: `0` (the default), `5` or `10`.
  * - `audio`: `true` records the default microphone with screen recordings (false by default).
+ * - `frame-rate`: screen recordings' maximum frames per second: `30` (the default), `60`, or
+ *   `screen` (the screen's refresh rate: no limit but how fast it's repainted and encoded).
  * - `remember-selection`: `true` (the default): the toolbar starts with the last portion selected.
  * - `last-selection`: that portion, `x,y,w,h` (global coordinates).
  * - `style`: the toolbar's last mode: `screen`, `window`, `selection` (the default),
@@ -54,6 +56,7 @@ struct CaptureSettings
     bool disableSound { false };
     int timer { 0 };
     bool audio { false };
+    int frameRate { 30 };              ///< 0: the screen's refresh rate (no limit)
     bool rememberSelection { true };
     std::optional<std::array<int, 4>> lastSelection;
     std::string style { "selection" };

@@ -67,7 +67,7 @@ namespace Rec
         bool createSession() noexcept;
         void destroySession() noexcept;
 
-        struct Output { wl_output *output; std::string name; };
+        struct Output { wl_output *output; std::string name; int refreshMhz { 0 }; };
         struct Constraints
         {
             int width { 0 }, height { 0 };

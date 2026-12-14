@@ -42,7 +42,13 @@ struct Rec::Listeners
     static constexpr wl_registry_listener RegistryListener { Global, GlobalRemove };
 
     static void OutputGeometry(void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {}
-    static void OutputMode(void*, wl_output*, uint32_t, int32_t, int32_t, int32_t) {}
+    static void OutputMode(void *data, wl_output *output, uint32_t flags, int32_t, int32_t, int32_t refresh)
+    {
+        if (flags & WL_OUTPUT_MODE_CURRENT)
+            for (auto &o : static_cast<Capture*>(data)->m_outputs)
+                if (o.output == output)
+                    o.refreshMhz = refresh;
+    }
     static void OutputDone(void*, wl_output*) {}
     static void OutputScale(void*, wl_output*, int32_t) {}
     static void OutputName(void *data, wl_output *output, const char *name)
@@ -225,11 +231,13 @@ bool Capture::connect(const Config &config) noexcept
     }
 
     wl_output *output { nullptr };
+    int refreshMhz { 0 };
 
     for (const auto &o : m_outputs)
         if (config.output.empty() || o.name == config.output)
         {
             output = o.output;
+            refreshMhz = o.refreshMhz;
             break;
         }
 
@@ -250,7 +258,8 @@ bool Capture::connect(const Config &config) noexcept
 
     m_setup.width = c.width;
     m_setup.height = c.height;
-    m_setup.fps = config.fps;
+    // Nominal (for the encoders): the limit, or the screen's refresh rate
+    m_setup.fps = config.fps > 0 ? config.fps : refreshMhz > 0 ? std::max(1, (refreshMhz + 500) / 1000) : 60;
     m_setup.format = xrgb ? DRM_FORMAT_XRGB8888 : DRM_FORMAT_ARGB8888;
 
     for (const auto &[format, modifier] : c.dmabufFormats)

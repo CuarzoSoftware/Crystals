@@ -1593,6 +1593,13 @@ namespace
             items.push_back(Item::MakeHeader("Microphone"));
             items.push_back({ .title = "None", .checked = !s.audio, .action = update([](CaptureSettings &c){ c.audio = false; }) });
             items.push_back({ .title = "Default Microphone", .checked = s.audio, .action = update([](CaptureSettings &c){ c.audio = true; }) });
+
+            items.push_back(Item::MakeSeparator());
+            items.push_back(Item::MakeHeader("Frame Rate"));
+
+            for (int fps : { 30, 60, 0 })
+                items.push_back({ .title = fps == 0 ? "Screen Refresh Rate" : std::format("{} fps", fps), .checked = s.frameRate == fps,
+                                  .action = update([fps](CaptureSettings &c){ c.frameRate = fps; }) });
         }
 
         items.push_back(Item::MakeSeparator());

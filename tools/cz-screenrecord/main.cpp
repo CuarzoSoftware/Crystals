@@ -71,7 +71,8 @@ static void Usage() noexcept
         "Records the screen until SIGINT or SIGTERM.\n\n"
         "  -o, --output NAME     The screen (wl_output name), the first one by default\n"
         "  -c, --crop X,Y,W,H    Only this part of it (in buffer pixels)\n"
-        "  -r, --fps N           At most N frames per second (30)\n"
+        "  -r, --fps N           At most N frames per second (30), 0: as often as the screen\n"
+        "                        is repainted (its refresh rate)\n"
         "  -a, --audio           Also the microphone\n"
         "  -n, --no-cursor       Without the cursor\n"
         "  -t, --seconds S       Stop after S seconds\n"
@@ -107,7 +108,7 @@ static bool ParseArgs(int argc, char *argv[], Config &config) noexcept
             if (std::sscanf(optarg, "%d,%d,%d,%d", &config.crop.x, &config.crop.y, &config.crop.width, &config.crop.height) != 4)
                 return false;
             break;
-        case 'r': config.fps = std::clamp(std::atoi(optarg), 1, 240); break;
+        case 'r': config.fps = std::clamp(std::atoi(optarg), 0, 1000); break;
         case 'a': config.audio = true; break;
         case 'n': config.cursor = false; break;
         case 't': config.seconds = std::atof(optarg); break;
@@ -335,7 +336,8 @@ int main(int argc, char *argv[])
     bool stopping { false };
     int sent { 0 }; // Frames handed to the encoder
     int64_t lastRequestUs { 0 }, lastPtsUs { -1 };
-    const int64_t frameUs { 1000000 / config.fps };
+    // 0: no limit (a frame per repaint: Louvre copies at most one per frame shown)
+    const int64_t frameUs { config.fps > 0 ? 1000000 / config.fps : 0 };
     const int timer { timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK) };
     bool timerArmed { false };
 

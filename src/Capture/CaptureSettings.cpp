@@ -120,8 +120,8 @@ const std::vector<std::string> &CaptureSettings::Keys() noexcept
 {
     static const std::vector<std::string> keys {
         "location", "target", "type", "name", "include-date", "disable-shadow", "show-thumbnail",
-        "show-cursor", "show-clicks", "disable-sound", "timer", "audio", "remember-selection",
-        "last-selection", "style" };
+        "show-cursor", "show-clicks", "disable-sound", "timer", "audio", "frame-rate",
+        "remember-selection", "last-selection", "style" };
     return keys;
 }
 
@@ -147,6 +147,7 @@ std::optional<std::string> CaptureSettings::get(const std::string &key) const no
     if (key == "disable-sound") return b(disableSound);
     if (key == "timer") return std::to_string(timer);
     if (key == "audio") return b(audio);
+    if (key == "frame-rate") return frameRate == 0 ? std::string("screen") : std::to_string(frameRate);
     if (key == "remember-selection") return b(rememberSelection);
     if (key == "style") return style;
 
@@ -218,6 +219,18 @@ bool CaptureSettings::set(const std::string &key, const std::string &rawValue) n
             return false;
 
         timer = t;
+        return true;
+    }
+
+    if (key == "frame-rate")
+    {
+        if (value == "screen" || value == "0")
+            frameRate = 0;
+        else if (value == "30" || value == "60")
+            frameRate = std::atoi(value.c_str());
+        else
+            return false;
+
         return true;
     }
 

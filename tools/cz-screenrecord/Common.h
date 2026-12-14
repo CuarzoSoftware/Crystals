@@ -37,7 +37,7 @@ namespace Rec
         std::string output;        // wl_output name (empty: the first one)
         Rect crop;                 // In buffer pixels (empty: all of it)
         std::string file;
-        int fps { 30 };
+        int fps { 30 };            // 0: the screen's refresh rate (no limit)
         bool audio { false };
         bool cursor { true };
         double seconds { 0 };      // 0: until SIGINT/SIGTERM
@@ -75,7 +75,7 @@ namespace Rec
         std::string renderNode;      // Its render node (e.g. /dev/dri/renderD128)
         int width { 0 }, height { 0 }; // The buffers' size
         Rect crop;                   // What's recorded (even sized)
-        int fps { 30 };
+        int fps { 30 };              // Nominal (the movie's timestamps are the frames' own)
         uint32_t format { 0 };       // DRM fourcc of the buffers
         std::vector<uint64_t> modifiers; // The ones the compositor offers for it
     };

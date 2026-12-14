@@ -24,6 +24,7 @@
  *     open (b), open_with (s): see Screenshot::Request.
  *   - duration (u, seconds), audio (b), clicks (b): video, see ScreenRecorder::Request.
  * - StopRecording(): stops the screen recording.
+ * - IsRecording() → b: whether the screen is being recorded (Firmament's stop button).
  * - Cancel(): closes the interactive interface (its Capture call gets Cancelled).
  * - ListScreens() → a(s(iiii)d): name, rect (global coordinates), scale.
  * - ListWindows() → a(sss(iiii)): id, app id, title, rect (global coordinates).

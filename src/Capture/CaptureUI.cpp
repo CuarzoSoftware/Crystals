@@ -565,6 +565,11 @@ namespace
         // Nothing under the pointer gets it meanwhile
         seat()->pointer()->setFocus(nullptr);
         pointerMove(cursor()->pos());
+
+        // Its nodes are on no screen yet: Kay can't tell which ones to repaint (it'd only appear with
+        // the next frame something else asks for)
+        for (auto *o : compositor()->outputs())
+            o->repaint();
     }
 
     void UI::setMode(CaptureUI::Mode m) noexcept

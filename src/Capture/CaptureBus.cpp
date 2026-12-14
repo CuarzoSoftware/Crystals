@@ -365,6 +365,14 @@ namespace
         return sd_bus_reply_method_return(m, "");
     }
 
+    int IsRecordingMethod(sd_bus_message *m, void *, sd_bus_error *error)
+    {
+        if (!SameUser(m))
+            return sd_bus_error_set(error, SD_BUS_ERROR_ACCESS_DENIED, "Not the session's user");
+
+        return sd_bus_reply_method_return(m, "b", int(ScreenRecorder::Active()));
+    }
+
     int CancelMethod(sd_bus_message *m, void *, sd_bus_error *error)
     {
         if (!SameUser(m))
@@ -436,6 +444,7 @@ namespace
         SD_BUS_VTABLE_START(0),
         SD_BUS_METHOD("Capture", "a{sv}", "as", CaptureMethod, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("StopRecording", "", "", StopRecordingMethod, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_METHOD("IsRecording", "", "b", IsRecordingMethod, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("Cancel", "", "", CancelMethod, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("ListScreens", "", "a(s(iiii)d)", ListScreensMethod, SD_BUS_VTABLE_UNPRIVILEGED),
         SD_BUS_METHOD("ListWindows", "", "a(sss(iiii))", ListWindowsMethod, SD_BUS_VTABLE_UNPRIVILEGED),

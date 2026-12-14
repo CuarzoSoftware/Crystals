@@ -25,7 +25,7 @@ A macOS-like desktop for Linux. Crystals is the Wayland compositor of Cuarzo OS,
 - **Control Panel:** quick toggles (Wi-Fi, Dark Mode, ...), Wi-Fi networks, volume and sound devices, and Now Playing, from the menu bar.
 - **Color Scheme:** light and dark modes, switched instantly across the desktop and its apps.
 
-Crystals also supports screen sharing ([xdg-desktop-portal-cz](https://github.com/CuarzoSoftware/xdg-desktop-portal-cz)), a lock screen ([Doorman](https://github.com/CuarzoSoftware/Doorman)) (also locked when the computer sleeps: System Settings › Lock Screen) and screenshots: press Print Screen or Super+Shift+3 to save one to the desktop.
+Crystals also supports screen sharing ([xdg-desktop-portal-cz](https://github.com/CuarzoSoftware/xdg-desktop-portal-cz)), a lock screen ([Doorman](https://github.com/CuarzoSoftware/Doorman)) (also locked when the computer sleeps: System Settings › Lock Screen) and screenshots and screen recordings: press Print Screen or Super+Shift+3 to save a screenshot to the desktop, Super+Shift+5 for the toolbar. Recordings are made by `cz-screenrecord`: Crystals only copies what changed on the screen into its buffers, on the GPU, and it encodes them with the most efficient encoder that works (the same GPU's video engine through VA-API, NVIDIA's NVENC, also reading the frames from another GPU, else the CPU), so recording barely slows the desktop down.
 
 ## Light Mode
 
@@ -49,6 +49,9 @@ Crystals also supports screen sharing ([xdg-desktop-portal-cz](https://github.co
 | F4 | Show/hide Launchpad (also a four-finger pinch; spreading the fingers hides it) |
 | Super+Space | Next keyboard layout (with several) |
 | Print Screen, Super+Shift+3 | Screenshot to the desktop |
+| Super+Shift+4 | Screenshot of a portion (Space: of a window) |
+| Super+Shift+5 | The screenshot and screen recording toolbar |
+| Ctrl+Super+Esc | Stop the screen recording (also the stop button in the menu bar) |
 
 ## License
 

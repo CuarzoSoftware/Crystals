@@ -1,6 +1,8 @@
 #include <Capture/CaptureMenu.h>
 #include <Core/Crystals.h>
 #include <Scene/Scene.h>
+#include <Louvre/LCompositor.h>
+#include <Louvre/Seat/LOutput.h>
 #include <algorithm>
 
 static constexpr SkScalar FontSize { 13.f };
@@ -109,6 +111,10 @@ void CaptureMenu::show(std::vector<Item> items, SkPoint anchor, bool above, cons
 
     setParent(&GetScene()->captureContent);
     setVisible(true);
+
+    // Not on any screen yet: Kay can't tell which ones to repaint
+    for (auto *o : compositor()->outputs())
+        o->repaint();
 }
 
 void CaptureMenu::hide() noexcept

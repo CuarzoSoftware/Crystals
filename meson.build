@@ -43,6 +43,76 @@ executable(
     dependencies : [dependency(['libsystemd', 'libelogind', 'basu'])],
     install : true)
 
+# Screen recordings (⇧⌘5, cz-screencapture -v): a client of the screen capture protocol
+# (ext-image-copy-capture-v1), so Crystals only copies what changed on the GPU, into its buffers. It
+# encodes them with the most efficient encoder that works (see tools/cz-screenrecord/Encoders.h).
+# Optional: without FFmpeg's libraries, recordings aren't available
+screenrecord_deps = [
+    dependency('wayland-client', required : false),
+    dependency('gbm', required : false),
+    dependency('egl', required : false),
+    dependency('glesv2', required : false),
+    dependency('libdrm', required : false),
+    dependency('libavcodec', required : false),
+    dependency('libavformat', required : false),
+    dependency('libavfilter', required : false),
+    dependency('libavdevice', required : false),
+    dependency('libavutil', required : false),
+    dependency('libswscale', required : false),
+    dependency('libswresample', required : false),
+]
+
+# NVENC through CUDA (nv-codec-headers: headers only, CUDA is loaded at runtime). Optional
+screenrecord_nvenc = dependency('ffnvcodec', required : false)
+
+screenrecord_ok = true
+
+foreach dep : screenrecord_deps
+    if not dep.found()
+        screenrecord_ok = false
+    endif
+endforeach
+
+if screenrecord_ok
+    wayland_scanner = find_program(dependency('wayland-scanner', native : true).get_variable(pkgconfig : 'wayland_scanner'))
+    screenrecord_protocols = []
+
+    foreach xml : ['ext-foreign-toplevel-list-v1', 'ext-image-capture-source-v1', 'ext-image-copy-capture-v1', 'linux-dmabuf-v1']
+        screenrecord_protocols += custom_target(xml + '-client-header',
+            input : 'tools/cz-screenrecord/protocols' / xml + '.xml',
+            output : xml + '-client-protocol.h',
+            command : [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+        screenrecord_protocols += custom_target(xml + '-client-code',
+            input : 'tools/cz-screenrecord/protocols' / xml + '.xml',
+            output : xml + '-client-protocol.c',
+            command : [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+    endforeach
+
+    screenrecord_args = []
+
+    if screenrecord_nvenc.found()
+        screenrecord_deps += screenrecord_nvenc
+        screenrecord_args += '-DCZ_SCREENRECORD_NVENC'
+    endif
+
+    executable(
+        'cz-screenrecord',
+        sources : files(
+            'tools/cz-screenrecord/main.cpp',
+            'tools/cz-screenrecord/Capture.cpp',
+            'tools/cz-screenrecord/Encoders.cpp',
+            'tools/cz-screenrecord/NvencEncoder.cpp',
+            'tools/cz-screenrecord/VaapiEncoder.cpp',
+            'tools/cz-screenrecord/CpuEncoder.cpp',
+            'tools/cz-screenrecord/Muxer.cpp',
+        ) + screenrecord_protocols,
+        cpp_args : screenrecord_args,
+        dependencies : screenrecord_deps + [dependency('threads'), meson.get_compiler('cpp').find_library('dl', required : false)],
+        install : true)
+else
+    warning('FFmpeg\'s libraries (libavcodec, libavformat, libavfilter, libavdevice, libswscale, libswresample), GBM or EGL not found: cz-screenrecord (screen recordings) will not be built')
+endif
+
 # The Screenshot app (the toolbar, like ⇧⌘5)
 install_data('data/org.cuarzo.Screenshot.desktop', install_dir : get_option('datadir') / 'applications')
 

@@ -12,7 +12,9 @@
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
 
-#include <dynlink_cuda.h> // nv-codec-headers (CUDA is loaded at runtime)
+// nv-codec-headers (CUDA is loaded at runtime). With the folder: its pkg-config file points at
+// <prefix>/include upstream (Arch, Debian), at the folder itself on Fedora
+#include <ffnvcodec/dynlink_cuda.h>
 
 extern "C" {
 #include <libavcodec/avcodec.h>

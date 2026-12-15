@@ -73,8 +73,34 @@ public:
     /// Whether the desktop is the active "app" (see activateDesk()).
     bool deskActive() const noexcept { return m_deskActive; }
 
-    /// A toplevel was activated: the desktop is no longer the active "app".
-    void deactivateDesk() noexcept { m_deskActive = false; }
+    /// A toplevel was activated: the desktop (or an app without windows) is no longer the active "app".
+    void deactivateDesk() noexcept { m_deskActive = false; m_windowlessApp = nullptr; }
+
+    /**
+     * @brief The app's client @p toplevel belongs to: its own, or the app's it was shown for.
+     *
+     * A window may be another app's dialog, e.g. Desk's file chooser (the portal's) for an app: it
+     * has that app's id (see MToplevel::setAppId()). If a connection owns that id on the session bus
+     * (Marco and GTK apps own theirs, see ShellBus::NameOwner()) and it's a client with menus
+     * (registered with Heaven), it's that client.
+     *
+     * The bar still shows the toplevel's own client's menus (its process names them after the app,
+     * see updateActiveHeavenClient()).
+     */
+    Client *appClient(CZ::LToplevelRole *toplevel) const noexcept;
+
+    /**
+     * @brief A connection owns @p appId on the session bus (see ShellBus).
+     *
+     * If the user just launched that app (see Attention::UserLaunched()) and it has no window yet
+     * (e.g. it asks for a file first), it becomes the active app, like on macOS: its menus show
+     * (once it registered with Heaven) and the active window is deactivated, until a window is
+     * activated or the desktop clicked.
+     */
+    void appIdOwned(const std::string &appId) noexcept;
+
+    /// The client is being destroyed (see Client).
+    void clientDestroyed(Client *client) noexcept;
 
     /**
      * @brief The desktop's light/dark preference (what Firmament's Dark Mode sets).
@@ -90,6 +116,8 @@ private:
     CZColorScheme m_colorScheme { CZColorScheme::Light };
     std::shared_ptr<CZColorSchemeMonitor> m_colorSchemeMonitor;
     bool m_deskActive { false };
+    Client *m_windowlessApp { nullptr }; // See appIdOwned()
+    std::string m_windowlessAppId;
     bool m_restacking { false };
     void initialized() noexcept override;
     void uninitialized() noexcept override;

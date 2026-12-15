@@ -40,7 +40,12 @@ pid_t Client::appPid() noexcept
     return IsXWaylandSatellite(pid) ? 0 : pid;
 }
 
-void Client::setActiveHeavenClient(LToplevelRole *toplevel) noexcept
+Client::~Client()
+{
+    GetCompositor()->clientDestroyed(this);
+}
+
+void Client::setActiveHeavenClient(LToplevelRole *toplevel, const std::string &appIdIfNone, std::optional<pid_t> appPid) noexcept
 {
     auto heaven { GetCompositor()->heaven };
 
@@ -52,7 +57,7 @@ void Client::setActiveHeavenClient(LToplevelRole *toplevel) noexcept
     gid_t gid {};
     credentials(&pid, &uid, &gid);
 
-    const std::string appId { toplevel ? toplevel->appId() : std::string {} };
+    const std::string appId { toplevel ? toplevel->appId() : appIdIfNone };
     std::string appName;
 
     if (IsXWaylandSatellite(pid))
@@ -63,6 +68,9 @@ void Client::setActiveHeavenClient(LToplevelRole *toplevel) noexcept
         appName = NameFromAppId(appId);
         pid = 0;
     }
+
+    if (appPid)
+        pid = *appPid;
 
     heaven->setActiveClient(dbusId, pid, uid, gid, appId, appName);
 }

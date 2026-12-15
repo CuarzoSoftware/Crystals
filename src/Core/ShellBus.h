@@ -4,6 +4,9 @@
 #include <Core/Types.h>
 #include <string>
 
+#include <string>
+#include <vector>
+
 struct sd_bus;
 
 /**
@@ -51,6 +54,17 @@ public:
 
     /// The session bus connection (nullptr if not connected), e.g. for CaptureBus.
     static sd_bus *Bus() noexcept;
+
+    /**
+     * @brief The connection (unique name, e.g. ":1.42") owning the well-known @p name, empty if none.
+     *
+     * Known from the names taken since Crystals started (NameOwnerChanged). Marco and GTK apps own
+     * their app id (see Crystals::appClient()).
+     */
+    static const std::string &NameOwner(const std::string &name) noexcept;
+
+    /// The well-known names @p uniqueName owns (see NameOwner()).
+    static std::vector<std::string> NamesOwnedBy(const std::string &uniqueName) noexcept;
 
     static void EmitAppAttention(const std::string &appId) noexcept;
     static void EmitFullscreenChanged(bool fullscreen, const std::string &output) noexcept;

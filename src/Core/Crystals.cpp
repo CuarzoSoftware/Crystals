@@ -103,10 +103,13 @@ void Crystals::initialized() noexcept
                     Log(CZInfo, CZLN, "Found LClient for D-BUS ID {}", dbusId);
                     cli->dbusId = dbusId;
 
-                    // Its menus may be the ones to show now (its toplevel or the desktop's).
-                    if ((seat()->activeToplevel() && !m_deskActive && seat()->activeToplevel()->client() == cli) ||
-                        ((!seat()->activeToplevel() || m_deskActive) && cli == deskClient()))
-                        updateActiveHeavenClient();
+                    // Its menus may be the ones to show now (its toplevel's, a dialog's shown for it,
+                    // or the desktop's)...
+                    updateActiveHeavenClient();
+
+                    // ...or it was just launched and has no window yet (see appIdOwned())
+                    for (const std::string &appId : ShellBus::NamesOwnedBy(dbusId))
+                        appIdOwned(appId);
                     return;
                 }
             }
@@ -279,11 +282,35 @@ void Crystals::updateActiveHeavenClient() noexcept
     if (!heaven)
         return;
 
+    // An app launched without windows (see appIdOwned())
+    if (m_windowlessApp && !m_windowlessApp->dbusId.empty())
+    {
+        m_windowlessApp->setActiveHeavenClient(nullptr, m_windowlessAppId);
+        return;
+    }
+
     // A toplevel's menus, unless the desktop was clicked since it was activated (its deactivation
-    // may still be pending).
+    // may still be pending). A dialog shown for another app (e.g. Desk's file chooser) shows its
+    // own menus (named after that app by its process), but not its pid: the bar's Force Quit would
+    // kill the process showing it instead of the app (see appClient()).
     if (auto *toplevel { seat()->activeToplevel() }; toplevel && !m_deskActive)
     {
-        static_cast<Client*>(toplevel->client())->setActiveHeavenClient(toplevel);
+        auto *own { static_cast<Client*>(toplevel->client()) };
+        const std::string owner { toplevel->appId().empty() ? std::string {} : ShellBus::NameOwner(toplevel->appId()) };
+
+        if (owner.empty() || owner == own->dbusId)
+            own->setActiveHeavenClient(toplevel);
+        else
+        {
+            // The app's pid, if it's a client (else unknown: 0)
+            pid_t pid {};
+
+            if (auto *app { appClient(toplevel) }; app != own)
+                app->credentials(&pid);
+
+            own->setActiveHeavenClient(toplevel, {}, pid);
+        }
+
         return;
     }
 
@@ -294,8 +321,68 @@ void Crystals::updateActiveHeavenClient() noexcept
         heaven->setActiveClient("");
 }
 
+Client *Crystals::appClient(LToplevelRole *toplevel) const noexcept
+{
+    auto *own { static_cast<Client*>(toplevel->client()) };
+    const std::string &owner { toplevel->appId().empty() ? std::string {} : ShellBus::NameOwner(toplevel->appId()) };
+
+    if (owner.empty() || owner == own->dbusId)
+        return own;
+
+    for (LClient *c : clients())
+        if (auto *client { static_cast<Client*>(c) }; client->dbusId == owner)
+            return client;
+
+    return own;
+}
+
+void Crystals::appIdOwned(const std::string &appId) noexcept
+{
+    if (!Attention::IsUserLaunch(appId))
+        return;
+
+    // Its client, once it registered with Heaven (if later, it's checked again then)
+    const std::string &owner { ShellBus::NameOwner(appId) };
+    Client *app { nullptr };
+
+    for (LClient *c : clients())
+        if (auto *client { static_cast<Client*>(c) }; !owner.empty() && client->dbusId == owner)
+            app = client;
+
+    if (!app || m_windowlessApp == app)
+        return;
+
+    // It has windows (they're activated as usual), or a dialog shown for it is active already
+    for (LSurface *s : surfaces())
+        if (s->mapped() && s->toplevel() && s->client() == app)
+            return;
+
+    if (auto *toplevel { seat()->activeToplevel() }; toplevel && !m_deskActive && appClient(toplevel) == app)
+        return;
+
+    // The active app now: another app's window isn't active anymore (like activateDesk())
+    if (auto *toplevel { seat()->activeToplevel() })
+        toplevel->configureState(toplevel->pendingConfiguration().windowState & ~CZWinActivated);
+
+    m_deskActive = false;
+    m_windowlessApp = app;
+    m_windowlessAppId = appId;
+    updateActiveHeavenClient();
+}
+
+void Crystals::clientDestroyed(Client *client) noexcept
+{
+    if (m_windowlessApp != client)
+        return;
+
+    m_windowlessApp = nullptr;
+    updateActiveHeavenClient();
+}
+
 void Crystals::activateDesk() noexcept
 {
+    m_windowlessApp = nullptr;
+
     if (auto *toplevel { seat()->activeToplevel() })
         toplevel->configureState(toplevel->pendingConfiguration().windowState & ~CZWinActivated);
 

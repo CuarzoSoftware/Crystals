@@ -15,6 +15,7 @@
 #include <Core/CZBus.h>
 #include <systemd/sd-bus.h>
 #include <memory>
+#include <unordered_map>
 #include <cstring>
 
 static std::shared_ptr<CZBus> s_bus; // Kept: the connection closes with its last reference
@@ -23,6 +24,8 @@ static sd_bus_slot *s_startedMatch {};
 static sd_bus_slot *s_deskLaunchedMatch {};
 static sd_bus_slot *s_launchpadLaunchedMatch {};
 static sd_bus_slot *s_object {};
+static sd_bus_slot *s_nameOwnerMatch {};
+static std::unordered_map<std::string, std::string> s_nameOwners; // Well-known name → unique name
 
 // Only Desk may announce its windows
 static bool SentByDesk(sd_bus_message *m) noexcept
@@ -76,7 +79,8 @@ static int AppProcessMethod(sd_bus_message *m, void *, sd_bus_error *error)
     UInt32 pid { 0 };
 
     for (LSurface *s : GetCompositor()->surfaces())
-        if (s->toplevel() && s->toplevel()->appId() == (appId ? appId : ""))
+        if (s->toplevel() && s->toplevel()->appId() == (appId ? appId : "") &&
+            GetCompositor()->appClient(s->toplevel()) == s->client()) // Not a dialog shown for it by another process
             if ((pid = UInt32(static_cast<Client*>(s->client())->appPid())) != 0)
                 break;
 
@@ -142,6 +146,26 @@ void ShellBus::Init() noexcept
             return 0;
         }, nullptr, nullptr);
 
+    // Who owns each well-known name: apps own their app id (see Crystals::appClient())
+    sd_bus_match_signal_async(s_bus->bus(), &s_nameOwnerMatch, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+        "org.freedesktop.DBus", "NameOwnerChanged",
+        [](sd_bus_message *m, void *, sd_bus_error *) -> int {
+            const char *name {}, *oldOwner {}, *newOwner {};
+
+            if (sd_bus_message_read(m, "sss", &name, &oldOwner, &newOwner) < 0 || !name || name[0] == ':')
+                return 0;
+
+            if (!newOwner || !newOwner[0])
+            {
+                s_nameOwners.erase(name);
+                return 0;
+            }
+
+            s_nameOwners[name] = newOwner;
+            GetCompositor()->appIdOwned(name);
+            return 0;
+        }, nullptr, nullptr);
+
     sd_bus_match_signal_async(s_bus->bus(), &s_startedMatch, nullptr, "/org/cuarzo/Shelf",
         "org.cuarzo.Shelf", "Started",
         [](sd_bus_message *, void *, sd_bus_error *) -> int {
@@ -166,6 +190,24 @@ sd_bus *ShellBus::Bus() noexcept
     return s_bus ? s_bus->bus() : nullptr;
 }
 
+const std::string &ShellBus::NameOwner(const std::string &name) noexcept
+{
+    static const std::string none;
+    const auto it { s_nameOwners.find(name) };
+    return it == s_nameOwners.end() ? none : it->second;
+}
+
+std::vector<std::string> ShellBus::NamesOwnedBy(const std::string &uniqueName) noexcept
+{
+    std::vector<std::string> names;
+
+    for (const auto &[name, owner] : s_nameOwners)
+        if (owner == uniqueName)
+            names.emplace_back(name);
+
+    return names;
+}
+
 void ShellBus::Clear() noexcept
 {
     s_object = sd_bus_slot_unref(s_object);
@@ -173,6 +215,8 @@ void ShellBus::Clear() noexcept
     s_startedMatch = sd_bus_slot_unref(s_startedMatch);
     s_deskLaunchedMatch = sd_bus_slot_unref(s_deskLaunchedMatch);
     s_launchpadLaunchedMatch = sd_bus_slot_unref(s_launchpadLaunchedMatch);
+    s_nameOwnerMatch = sd_bus_slot_unref(s_nameOwnerMatch);
+    s_nameOwners.clear();
     s_bus.reset();
 }
 

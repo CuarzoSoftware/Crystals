@@ -517,7 +517,7 @@ void ToplevelRole::appIdChanged()
 
     // Keep the bar's view of the active app in sync (e.g. an app id set after activation).
     if (seat()->activeToplevel() == this)
-        static_cast<Client*>(client())->setActiveHeavenClient(this);
+        GetCompositor()->updateActiveHeavenClient();
 }
 
 void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)

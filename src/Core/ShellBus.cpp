@@ -1,5 +1,6 @@
 #include <Louvre/LCompositor.h>
 #include <Core/ShellBus.h>
+#include <Core/ShellServices.h>
 #include <Core/Attention.h>
 #include <Core/Workspaces.h>
 #include <Core/Crystals.h>
@@ -237,7 +238,7 @@ void ShellBus::Launchpad(LaunchpadAction action) noexcept
     // Not running (e.g. it crashed): started, which shows it
     const auto start { [hide]{
         if (!hide)
-            LLauncher::launch("cz-launchpad");
+            ShellServices::StartLaunchpad();
     }};
 
     if (!s_bus)
@@ -262,7 +263,7 @@ void ShellBus::Launchpad(LaunchpadAction action) noexcept
         r = sd_bus_call_async(s_bus->bus(), nullptr, call,
             [](sd_bus_message *reply, void *userdata, sd_bus_error *) -> int {
                 if (sd_bus_message_is_method_error(reply, nullptr) && userdata)
-                    LLauncher::launch("cz-launchpad");
+                    ShellServices::StartLaunchpad();
 
                 return 0;
             }, hide ? nullptr : (void*)1, 2000000);

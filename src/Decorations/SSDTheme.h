@@ -2,6 +2,7 @@
 #define SSDTHEME_H
 
 #include <Core/Types.h>
+#include <CZ/AK/AKTheme.h>
 #include <CZ/skia/core/SkColor.h>
 #include <CZ/Core/CZAdaptive.h>
 #include <CZ/skia/core/SkRect.h>
@@ -19,18 +20,12 @@ namespace SSDTheme
 {
     // Geometry (logical units)
     constexpr Int32 TitlebarHeight      { 28 };
-    constexpr Int32 BorderRadius        { 10 };   // Window corners (like Marco's CSDBorderRadius)
+    constexpr Int32 BorderRadius        { AKTheme::WindowBorderRadius };
     constexpr Int32 ResizeOutset        { 6 };    // Invisible resize area around the window
     constexpr Int32 ResizeInset         { 3 };    // ...and inside its edges (reachable when maximized)
     constexpr Int32 ButtonsInset        { 12 };   // Traffic lights from the left edge
     constexpr Int32 TitleSideInset      { 84 };   // Title kept clear of the buttons (both sides, centered)
     constexpr SkScalar TitleFontSize    { 13.f };
-
-    // Shadows (like Marco's MTheme::CSDShadow*)
-    constexpr Int32 ShadowActiveRadius      { 48 };
-    constexpr Int32 ShadowActiveOffsetY     { 18 };
-    constexpr Int32 ShadowInactiveRadius    { 27 };
-    constexpr Int32 ShadowInactiveOffsetY   { 8 };
 
     // Colors (light, dark), like macOS windows
     inline const CZAdaptiveColor TitlebarActive    { 0xFFEBEBEB, 0xFF383838 };
@@ -39,10 +34,8 @@ namespace SSDTheme
     inline const CZAdaptiveColor TitleInactive     { 0x59000000, 0x59FFFFFF };
     inline const CZAdaptiveColor Separator         { 0x1F000000, 0x80000000 };
 
-    struct ShadowMargins { Int32 left, top, right, bottom; };
-
-    /// Room the shadow takes around the window frame (title bar + content).
-    ShadowMargins Margins(bool active) noexcept;
+    /// Room the shadow takes around the window frame (title bar + content): left, top, right, bottom.
+    SkIRect Margins(bool active) noexcept;
 
     struct Shadow
     {

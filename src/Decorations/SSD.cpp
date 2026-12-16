@@ -122,7 +122,7 @@ SSD::~SSD()
 SkISize SSD::MinSize() noexcept
 {
     // The 9-patch corners span (border radius + shadow radius) each side of the window frame.
-    const Int32 corners { 2 * (BorderRadius + std::max(ShadowActiveRadius, ShadowInactiveRadius)) };
+    const Int32 corners { 2 * (BorderRadius + std::max(AKTheme::WindowShadowActiveRadius, AKTheme::WindowShadowInactiveRadius)) };
     return { corners, corners - TitlebarHeight };
 }
 
@@ -213,14 +213,14 @@ void SSD::update() noexcept
 
     // The shadow around the whole frame (title bar + content), offset down. Hidden while the window
     // is smaller than its corners (a client ignoring the minimum size), they'd overlap.
-    const ShadowMargins sm { Margins(m_active) };
+    const SkIRect sm { Margins(m_active) };
     const SkISize min { MinSize() };
     m_shadow.setVisible(!fullscreen && size.width() >= min.width() && size.height() >= min.height());
     m_shadow.setActive(m_active);
-    m_shadow.layout().setPosition(YGEdgeLeft, -sm.left);
-    m_shadow.layout().setPosition(YGEdgeTop, -TitlebarHeight - sm.top);
-    m_shadow.layout().setWidth(size.width() + sm.left + sm.right);
-    m_shadow.layout().setHeight(size.height() + TitlebarHeight + sm.top + sm.bottom);
+    m_shadow.layout().setPosition(YGEdgeLeft, -sm.fLeft);
+    m_shadow.layout().setPosition(YGEdgeTop, -TitlebarHeight - sm.fTop);
+    m_shadow.layout().setWidth(size.width() + sm.fLeft + sm.fRight);
+    m_shadow.layout().setHeight(size.height() + TitlebarHeight + sm.fTop + sm.fBottom);
 }
 
 std::array<SkIRect, 8> SSD::resizeRects() const noexcept

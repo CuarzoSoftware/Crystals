@@ -750,8 +750,7 @@ std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, 
     if (toplevel.ssd() && !toplevel.isFullscreen() &&
         surface->size().width() >= min.width() && surface->size().height() >= min.height())
     {
-        const auto sm { SSDTheme::Margins(toplevel.isActivated()) };
-        margins = SkIRect::MakeLTRB(sm.left, sm.top, sm.right, sm.bottom);
+        margins = SSDTheme::Margins(toplevel.isActivated());
     }
 
     const SkISize size { surface->size().width() + margins.left() + margins.right(),

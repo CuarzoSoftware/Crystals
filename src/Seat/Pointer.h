@@ -25,6 +25,33 @@ public:
     void pointerPinchBeginEvent(const CZPointerPinchBeginEvent &e) override;
     void pointerPinchUpdateEvent(const CZPointerPinchUpdateEvent &e) override;
     void pointerPinchEndEvent(const CZPointerPinchEndEvent &e) override;
+
+    /**
+     * @brief Something else may be under the still cursor now (a window opened, closed, was raised,
+     *        a gesture ended...): checked soon, once however many times it's called. See refresh().
+     *
+     * Finding what's under the cursor isn't free: called when something happened, not every frame.
+     */
+    void scheduleRefresh() noexcept;
+
+    /// An output drew a frame: once animations end (workspaces, Exposé, windows...), scheduleRefresh().
+    void outputPainted() noexcept;
+
+private:
+    /**
+     * @brief Moves the pointer by nothing if what's under it isn't what it was, so that it gets the
+     *        focus, the hover looks and the cursor without waiting for a real movement.
+     *
+     * Not while something holds the pointer (a button, a drag, moving or resizing a window).
+     *
+     * @param pressing A button is being pressed (it already counts as pressed).
+     */
+    void refresh(bool pressing = false) noexcept;
+    bool held(bool pressing) const noexcept;
+    bool targetChanged() noexcept;
+
+    bool m_refreshScheduled { false };
+    bool m_animating { false }; // In the last frame drawn
 };
 
 #endif // POINTER_H

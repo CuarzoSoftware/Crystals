@@ -25,6 +25,7 @@
 #include <Capture/CaptureUI.h>
 #include <Capture/FloatingThumbnail.h>
 #include <Capture/ScreenRecorder.h>
+#include <Capture/MainQueue.h>
 #include <Core/TrackpadSettings.h>
 #include <Core/MouseSettings.h>
 #include <Core/Events/CZPointerScrollEvent.h>
@@ -60,6 +61,128 @@ static bool PointerSessionsActive() noexcept
         if (!s->triggeringEvent().isTouchEvent()) return true;
 
     return false;
+}
+
+namespace
+{
+    // What the pointer is over. The pointers are only compared, never used.
+    struct Target
+    {
+        SkPoint cursor {};
+        const void *surface { nullptr };
+        SkIPoint surfacePos {};
+        const void *ssd { nullptr };
+        SSD::Hit::Part part { SSD::Hit::None };
+        const void *button { nullptr };
+        const void *focus { nullptr };
+
+        bool operator==(const Target &) const noexcept = default;
+    };
+
+    Target s_target; // The last one checked
+}
+
+static Target CurrentTarget(const LSurface *focus) noexcept
+{
+    const Seat::SurfaceAtMemo memo;
+    Target t;
+    t.cursor = cursor()->pos();
+    t.focus = focus;
+
+    if (!SessionLockManager::IsLocked())
+    {
+        // A strip of a window moved aside: no surface gets the pointer
+        if (ShowDesktop::Active() && ShowDesktop::PointerMove())
+            return t;
+
+        if (const SSD::Hit hit { SSD::HitAt(t.cursor) }; hit.ssd)
+        {
+            t.ssd = hit.ssd;
+            t.part = hit.part;
+            t.button = hit.button;
+            return t;
+        }
+    }
+
+    if (const LSurface *surface { seat()->surfaceAt(SkIPoint::Make(SkScalarFloorToInt(t.cursor.x()), SkScalarFloorToInt(t.cursor.y()))) })
+    {
+        t.surface = surface;
+        t.surfacePos = surface->rolePos();
+    }
+
+    return t;
+}
+
+bool Pointer::held(bool pressing) const noexcept
+{
+    return pressedButtons.size() > (pressing ? 1 : 0) || draggingSurface() || PointerSessionsActive() || seat()->dnd()->dragging() ||
+           (focus() && focus()->pointerConstraintEnabled());
+}
+
+bool Pointer::targetChanged() noexcept
+{
+    const Target now { CurrentTarget(focus()) };
+
+    // Checked already. Also when it didn't get the focus (e.g. the floating thumbnail is over it,
+    // or its client has no pointer): not insisted on
+    if (now == s_target)
+        return false;
+
+    // With the cursor still, something moved or changed under it. If it moved, the real movement was
+    // handled already: only the focus may be out of date.
+    const bool changed { now.focus != now.surface ||
+        (now.cursor == s_target.cursor && (now.surface != s_target.surface || now.surfacePos != s_target.surfacePos ||
+                                           now.ssd != s_target.ssd || now.part != s_target.part || now.button != s_target.button)) };
+
+    if (!changed)
+        s_target = now;
+
+    return changed;
+}
+
+void Pointer::outputPainted() noexcept
+{
+    const bool animating { CZCore::Get()->hasRunningAnimations() };
+
+    if (m_animating && !animating)
+        scheduleRefresh();
+
+    m_animating = animating;
+}
+
+void Pointer::scheduleRefresh() noexcept
+{
+    if (m_refreshScheduled)
+        return;
+
+    m_refreshScheduled = true;
+
+    MainQueue::Post([]{
+        if (auto *pointer { static_cast<Pointer*>(seat()->pointer()) })
+        {
+            pointer->m_refreshScheduled = false;
+            pointer->refresh();
+        }
+    });
+}
+
+void Pointer::refresh(bool pressing) noexcept
+{
+    if (CaptureUI::Active() || held(pressing))
+        return;
+
+    // Exposé has its own hover, updated once its windows stop moving
+    if (Expose::Active() && !SessionLockManager::IsLocked())
+    {
+        if (!pressing && CZCore::Get()->hasRunningAnimations())
+            return;
+    }
+    else if (!targetChanged())
+        return;
+
+    const CZPointerMoveEvent e;
+    pointerMoveEvent(e);
+    s_target = CurrentTarget(focus());
 }
 
 void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
@@ -241,6 +364,13 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
 
 void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
 {
+    // Pressed: by what's under the cursor now, not when it last moved (e.g. a window that just
+    // opened there). Released: what's under it gets the pointer, if something else held it.
+    if (e.pressed)
+        refresh(true);
+    else
+        scheduleRefresh();
+
     if (SessionLockManager::IsLocked())
     {
         LPointer::pointerButtonEvent(e);
@@ -456,6 +586,7 @@ void Pointer::pointerSwipeEndEvent(const CZPointerSwipeEndEvent &e)
 {
     const SwipeAxis axis { s_swipeAxis };
     s_swipeAxis = SwipeAxis::None;
+    scheduleRefresh();
 
     switch (axis)
     {
@@ -520,6 +651,8 @@ void Pointer::pointerPinchUpdateEvent(const CZPointerPinchUpdateEvent &e)
 
 void Pointer::pointerPinchEndEvent(const CZPointerPinchEndEvent &e)
 {
+    scheduleRefresh();
+
     if (!s_launchpadPinch)
     {
         LPointer::pointerPinchEndEvent(e);

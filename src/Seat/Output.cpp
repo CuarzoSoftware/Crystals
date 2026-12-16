@@ -7,6 +7,8 @@
 #include <Ream/RSurface.h>
 #include <Ream/RPass.h>
 #include <Seat/Output.h>
+#include <Louvre/Seat/LSeat.h>
+#include <Seat/Pointer.h>
 #include <Roles/Surface.h>
 #include <Effects/SurfaceBlurManager.h>
 #include <Core/CaptureManager.h>
@@ -254,6 +256,9 @@ void Output::paintGL()
      * and at its heartbeat. */
     if (core->hasRunningAnimations() && (!damage.isEmpty() || compositor()->outputs().empty() || compositor()->outputs().front() == this))
         repaint();
+
+    // Animations that ended may have left something else under the still cursor
+    static_cast<Pointer*>(seat()->pointer())->outputPainted();
 
     // Locking before sleeping: the computer sleeps once every output drew a locked frame
     SleepLock::OutputPainted(this);

@@ -8,6 +8,7 @@
 #include <Roles/LayerRole.h>
 #include <Effects/OpenFromIcon.h>
 #include <Scene/Scene.h>
+#include <Seat/Pointer.h>
 #include <Effects/TopbarAutoHide.h>
 #include <Core/Workspaces.h>
 #include <Effects/Expose.h>
@@ -15,13 +16,20 @@
 #include <Effects/ResizeBlackout.h>
 #include <Effects/Snapshot.h>
 
+// What's under the still cursor may be another one now
+static void RefreshPointer() noexcept
+{
+    if (auto *pointer { static_cast<Pointer*>(seat()->pointer()) })
+        pointer->scheduleRefresh();
+}
+
 void Surface::damageChanged()           { view.syncDamage(); view.syncImage(); Snapshot::SurfaceDamaged(*this); TopbarAutoHide::SurfaceDamaged(this); Workspaces::SurfaceDamaged(this); Expose::SurfaceDamaged(this); ShowDesktop::SurfaceDamaged(this); }
 void Surface::opaqueRegionChanged()     { view.syncOpaqueRegion(); }
 void Surface::invisibleRegionChanged()  { view.syncInvisibleRegion(); }
 void Surface::inputRegionChanged()      { view.syncInputRegion(); }
 
 void Surface::bufferSizeChanged()       { view.syncImage(); }
-void Surface::sizeChanged()             { view.syncSize(); ResizeBlackout::SurfaceResized(this); }
+void Surface::sizeChanged()             { view.syncSize(); ResizeBlackout::SurfaceResized(this); if (toplevel()) RefreshPointer(); }
 void Surface::srcRectChanged()          { view.syncSrcRect(); }
 void Surface::bufferScaleChanged()      { view.syncScale(); }
 void Surface::bufferTransformChanged()  { view.syncTransform(); }
@@ -83,6 +91,9 @@ void Surface::prefersVSyncChanged()
 void Surface::mappingChanged()
 {
     LSurface::mappingChanged();
+
+    if (!cursorRole() && !dndIcon())
+        RefreshPointer();
 
     // The default placement centers the content alone (and also moves maximized windows): place
     // toplevels considering their title bar and state instead.
@@ -190,6 +201,7 @@ void Surface::raised() noexcept
         return;
 
     setRootParent(&GetScene()->containerFor(*this));
+    RefreshPointer();
     GetCompositor()->restack();
     TopbarAutoHide::UpdateAll(); // The topmost window of an output may have changed
 }
@@ -200,6 +212,7 @@ void Surface::layerChanged() noexcept
         return;
 
     setRootParent(&GetScene()->containerFor(*this));
+    RefreshPointer();
     GetCompositor()->restack();
     TopbarAutoHide::UpdateAll();
 }

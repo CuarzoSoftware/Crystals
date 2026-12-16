@@ -176,8 +176,7 @@ FullscreenAnimation::FullscreenAnimation(ToplevelRole &toplevel, bool entering, 
 
     for (AKImage *node : { &m_old, &m_new })
     {
-        const SkRegion empty;
-        node->setInputRegion(&empty);
+        node->setPassive();
         node->enableAutoDamage(true);
         node->layout().setPositionType(YGPositionTypeAbsolute);
         node->setParent(&GetScene()->animations); // Above the windows, below the shell

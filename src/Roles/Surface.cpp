@@ -162,8 +162,7 @@ void Surface::mappingChanged()
 
 void Surface::initWorkspaceClip() noexcept
 {
-    const SkRegion empty;
-    workspaceClip.setInputRegion(&empty); // Pure structure (see Scene)
+    workspaceClip.setPassive(); // Pure structure (see Scene)
     workspaceClip.layout().setPositionType(YGPositionTypeAbsolute);
     workspaceClip.enableChildrenClipping(false);
 }

@@ -19,8 +19,7 @@ Scene::Scene() noexcept
 
     // Pure structure: no input of their own (an unset region would take it all, hiding everything
     // below from AKScene::nodeAt()).
-    const SkRegion empty;
-    root.setInputRegion(&empty);
+    root.setPassive();
 
     std::vector<AKContainer*> containers { &desktop, &backdrops };
 
@@ -32,7 +31,7 @@ Scene::Scene() noexcept
     for (AKContainer *container : containers)
     {
         container->setParent(&root);
-        container->setInputRegion(&empty);
+        container->setPassive();
     }
 
     // Their surfaces (or animations) may be anywhere
@@ -41,12 +40,12 @@ Scene::Scene() noexcept
 
     // The capture interface: hidden while capturing, independently of the lock (see Screenshot)
     captureContent.setParent(&capture);
-    captureContent.setInputRegion(&empty);
+    captureContent.setPassive();
     captureContent.enableChildrenClipping(false);
 
     // Above everything, hidden until unlocked
     unlockFade.setParent(&root);
-    unlockFade.setInputRegion(&empty);
+    unlockFade.setPassive();
     unlockFade.layout().setPositionType(YGPositionTypeAbsolute);
     unlockFade.setVisible(false);
 

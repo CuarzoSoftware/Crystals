@@ -326,9 +326,8 @@ void Expose::build() noexcept
     AKContainer &layer { GetScene()->expose };
 
     // Below everything else of Exposé (see m_windowsClip)
-    const SkRegion noClipInput;
-    m_windowsClip.setInputRegion(&noClipInput);
-    m_windowsLayer.setInputRegion(&noClipInput);
+    m_windowsClip.setPassive();
+    m_windowsLayer.setPassive();
     m_windowsClip.layout().setPositionType(YGPositionTypeAbsolute);
     m_windowsLayer.layout().setPositionType(YGPositionTypeAbsolute);
     m_windowsClip.enableChildrenClipping(true);
@@ -376,11 +375,9 @@ void Expose::build() noexcept
             w->full = w->laidOut && std::abs(Float64(index) - ws->pos()) < 0.999;
             UpdateRects(*w);
 
-            const SkRegion empty;
-
             for (AKImage *node : { &w->node, &w->thumb })
             {
-                node->setInputRegion(&empty);
+                node->setPassive();
                 node->enableAutoDamage(true);
                 node->layout().setPositionType(YGPositionTypeAbsolute);
             }
@@ -397,8 +394,7 @@ void Expose::build() noexcept
     m_pressWindow = nullptr;
     m_windowDragging = false;
     m_dropThumb = nullptr;
-    const SkRegion noInput;
-    m_windowOutline.setInputRegion(&noInput);
+    m_windowOutline.setPassive();
     m_windowOutline.setThickness(4);
     m_windowOutline.layout().setPositionType(YGPositionTypeAbsolute);
     m_windowOutline.setVisible(false);
@@ -406,7 +402,7 @@ void Expose::build() noexcept
 
     // The hovered window's close button (like the thumbnails')
     const bool dark { GetCompositor()->colorScheme() == CZColorScheme::Dark };
-    m_windowCloseShadow.setInputRegion(&noInput);
+    m_windowCloseShadow.setPassive();
     m_windowCloseShadow.setImage(CloseShadowImage(m_closeShadows, std::max(1, Int32(std::ceil(m_output ? m_output->scale() : 1.f)))));
     m_windowCloseShadow.layout().setPositionType(YGPositionTypeAbsolute);
     m_windowCloseShadow.layout().setWidth(CloseSize + 2 * CloseShadowPad);
@@ -414,13 +410,13 @@ void Expose::build() noexcept
     m_windowCloseShadow.setVisible(false);
     m_windowCloseShadow.setParent(&m_windowsLayer);
     m_windowClose.setBackgroundColor(dark ? 0xFF5A5A5E : 0xFFF2F2F7);
-    m_windowClose.setInputRegion(&noInput);
+    m_windowClose.setPassive();
     m_windowClose.layout().setPositionType(YGPositionTypeAbsolute);
     m_windowClose.layout().setWidth(CloseSize);
     m_windowClose.layout().setHeight(CloseSize);
     m_windowClose.layout().setJustifyContent(YGJustifyCenter);
     m_windowClose.layout().setAlignItems(YGAlignCenter);
-    m_windowCloseIcon.setInputRegion(&noInput);
+    m_windowCloseIcon.setPassive();
     m_windowCloseIcon.setColor(dark ? 0xFFEBEBF0 : 0xFF48484A);
     m_windowClose.setVisible(false);
     m_windowClose.setParent(&m_windowsLayer);
@@ -559,8 +555,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
     const size_t count { ws ? ws->count() : 1 };
     screen.barHeight = thumbH + 2 * BarPadding;
 
-    const SkRegion empty;
-    screen.bar.setInputRegion(&empty);
+    screen.bar.setPassive();
     screen.bar.layout().setPositionType(YGPositionTypeAbsolute);
     screen.bar.layout().setWidth(r.width());
     screen.bar.layout().setHeight(screen.barHeight);
@@ -568,7 +563,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
 
     // It takes the top bar's place: the same material as Firmament's (Marco's MBlurMaterial::MenuBar),
     // all of it from the blur (the fill stays transparent, it only holds the effect)
-    screen.barFill.setInputRegion(&empty);
+    screen.barFill.setPassive();
     screen.barFill.setColor(CZAdaptiveColor(0));
     screen.barFill.layout().setPositionType(YGPositionTypeAbsolute);
     screen.barFill.layout().setWidthPercent(100.f);
@@ -581,7 +576,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
     screen.blur.setMaterial(CZColorScheme::Dark,  { BarBlurSaturation, SkColor4f::FromColor(BarBlurTintDark) });
     screen.barFill.addBackgroundEffect(&screen.blur);
     screen.blur.bdt.setCaptureInsideTarget(false, true); // It slides in from above the screen
-    screen.shadow.setInputRegion(&empty);
+    screen.shadow.setPassive();
     screen.shadow.layout().setHeight(BarShadow);
     screen.shadow.layout().setPosition(YGEdgeBottom, -BarShadow);
     screen.shadow.setOpacity(BarShadowOpacity);
@@ -630,7 +625,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
         thumb->frame.setVisible(ws && i == ws->current());
         thumb->frame.setParent(&screen.bar);
 
-        thumb->box.setInputRegion(&empty);
+        thumb->box.setPassive();
         thumb->box.enableChildrenClipping(true);
         thumb->box.layout().setPositionType(YGPositionTypeAbsolute);
         thumb->box.layout().setPosition(YGEdgeLeft, thumb->rect.x());
@@ -641,7 +636,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
 
         for (AKNode *node : std::initializer_list<AKNode*>{ &thumb->fill, &thumb->desktop })
         {
-            node->setInputRegion(&empty);
+            node->setPassive();
             node->layout().setPositionType(YGPositionTypeAbsolute);
             node->layout().setWidthPercent(100.f);
             node->layout().setHeightPercent(100.f);
@@ -652,7 +647,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
         thumb->desktop.setOpaque(true); // Desk is always opaque: the thumbnail's fill isn't painted under it
         thumb->desktop.setImage(isDesktop ? desktop : nullptr);
         thumb->desktop.setVisible(isDesktop && desktop);
-        thumb->topbar.setInputRegion(&empty);
+        thumb->topbar.setPassive();
         thumb->topbar.layout().setPositionType(YGPositionTypeAbsolute);
         thumb->topbar.setVisible(false);
     }
@@ -664,11 +659,11 @@ void Expose::layoutScreen(Screen &screen) noexcept
     screen.closeButton.layout().setHeight(CloseSize);
     screen.closeButton.layout().setJustifyContent(YGJustifyCenter);
     screen.closeButton.layout().setAlignItems(YGAlignCenter);
-    screen.closeButton.setInputRegion(&empty);
-    screen.closeIcon.setInputRegion(&empty);
+    screen.closeButton.setPassive();
+    screen.closeIcon.setPassive();
     screen.closeIcon.setColor(dark ? 0xFFEBEBF0 : 0xFF48484A);
     screen.closeButton.setVisible(false);
-    screen.closeShadow.setInputRegion(&empty);
+    screen.closeShadow.setPassive();
     screen.closeShadow.setImage(CloseShadowImage(m_closeShadows, std::max(1, Int32(std::ceil(output.scale())))));
     screen.closeShadow.layout().setPositionType(YGPositionTypeAbsolute);
     screen.closeShadow.layout().setWidth(CloseSize + 2 * CloseShadowPad);
@@ -684,7 +679,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
     screen.plusRect = SkRect::MakeXYWH(r.width() - BarPadding - PlusIconSize, BarPadding + (thumbH - PlusIconSize) / 2.f, PlusIconSize, PlusIconSize);
     screen.peekRect = SkRect::MakeXYWH(r.width() - thumbW * PeekVisible, BarPadding, thumbW, thumbH);
 
-    screen.peek.setInputRegion(&empty);
+    screen.peek.setPassive();
     screen.peek.enableChildrenClipping(true);
     screen.peek.layout().setPositionType(YGPositionTypeAbsolute);
     screen.peek.setVisible(false);
@@ -692,7 +687,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
 
     for (AKImage *img : { &screen.peekDesktop, &screen.peekTopbar })
     {
-        img->setInputRegion(&empty);
+        img->setPassive();
         img->layout().setPositionType(YGPositionTypeAbsolute);
         img->setParent(&screen.peek);
     }
@@ -702,7 +697,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
     screen.peekDesktop.setImage(desktop);
     screen.peekDesktop.setOpaque(true);
 
-    screen.plusShadow.setInputRegion(&empty);
+    screen.plusShadow.setPassive();
     screen.plusShadow.setImage(CloseShadowImage(m_closeShadows, std::max(1, Int32(std::ceil(output.scale())))));
     screen.plusShadow.layout().setPositionType(YGPositionTypeAbsolute);
     screen.plusShadow.layout().setPosition(YGEdgeLeft, screen.plusRect.x() - CloseShadowPad);
@@ -713,7 +708,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
     screen.plusShadow.setParent(&screen.bar);
 
     screen.plusButton.setBackgroundColor(SK_ColorTRANSPARENT);
-    screen.plusButton.setInputRegion(&empty);
+    screen.plusButton.setPassive();
     screen.plusButton.layout().setPositionType(YGPositionTypeAbsolute);
     screen.plusButton.layout().setPosition(YGEdgeLeft, screen.plusRect.x());
     screen.plusButton.layout().setPosition(YGEdgeTop, screen.plusRect.y());
@@ -721,7 +716,7 @@ void Expose::layoutScreen(Screen &screen) noexcept
     screen.plusButton.layout().setHeight(PlusIconSize);
     screen.plusButton.layout().setJustifyContent(YGJustifyCenter);
     screen.plusButton.layout().setAlignItems(YGAlignCenter);
-    screen.plusIcon.setInputRegion(&empty);
+    screen.plusIcon.setPassive();
     screen.plusIcon.setColor(dark ? 0xFFEBEBF0 : 0xFF48484A);
     screen.plusButton.setParent(&screen.bar);
 
@@ -1507,13 +1502,12 @@ void Expose::animateRemoval(Screen &screen, Thumb &thumb) noexcept
     r->rect = thumb.rect.makeOffset(out.x(), out.y() - screen.barHeight * (1.f - p));
 
     // Above everything of Exposé, clipped like the thumbnail
-    const SkRegion empty;
-    r->box.setInputRegion(&empty);
+    r->box.setPassive();
     r->box.enableChildrenClipping(true);
     r->box.layout().setPositionType(YGPositionTypeAbsolute);
     r->box.setParent(&GetScene()->expose);
 
-    r->fill.setInputRegion(&empty);
+    r->fill.setPassive();
     r->fill.layout().setPositionType(YGPositionTypeAbsolute);
     r->fill.layout().setWidthPercent(100.f);
     r->fill.layout().setHeightPercent(100.f);
@@ -1529,7 +1523,7 @@ void Expose::animateRemoval(Screen &screen, Thumb &thumb) noexcept
 
         auto &l { win->thumb.layout() };
         AKImage &img { r->images.emplace_back() };
-        img.setInputRegion(&empty);
+        img.setPassive();
         img.setImage(win->thumb.image());
         img.layout().setPositionType(YGPositionTypeAbsolute);
         img.layout().positionPercent(YGEdgeLeft, 100.f * l.calculatedLeft() / w);

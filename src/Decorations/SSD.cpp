@@ -47,7 +47,6 @@ SSD::SSD(ToplevelRole &toplevel) noexcept :
     m_titlebar(TitlebarActive.resolve(GetCompositor()->colorScheme()), CZBorderRadius::MakeTB(BorderRadius, 0), &m_frame)
 {
     SurfaceView &view { ViewOf(toplevel) };
-    const SkRegion empty;
 
     // The shadow behind everything of the window, the frame (title bar, resize areas) above the
     // content but below its popups.
@@ -63,8 +62,8 @@ SSD::SSD(ToplevelRole &toplevel) noexcept :
 
     // Input regions: the title bar, the button group and each button take their rect (set in
     // update()); the separator and title none (they're part of the title bar).
-    m_separator.setInputRegion(&empty);
-    m_title.setInputRegion(&empty);
+    m_separator.setPassive();
+    m_title.setPassive();
 
     m_separator.setColor(Separator);
     m_separator.layout().setPositionType(YGPositionTypeAbsolute);
@@ -80,7 +79,7 @@ SSD::SSD(ToplevelRole &toplevel) noexcept :
     m_buttons.layout().setHeight(AKTheme::WindowButtonSize.height());
 
     // The title, centered, kept clear of the buttons (ellipsized if too long, see updateTitle()).
-    m_titleBox.setInputRegion(&empty);
+    m_titleBox.setPassive();
     m_titleBox.layout().setFlex(1.f);
     m_titleBox.layout().setMargin(YGEdgeHorizontal, TitleSideInset);
     m_titleBox.layout().setJustifyContent(YGJustifyCenter);
@@ -382,16 +381,11 @@ void SSD::titlebarPressed(const CZPointerButtonEvent &e) noexcept
         return;
 
     // Double click: zoom (like macOS).
-    const UInt32 now { CZTime::Ms() };
-
-    if (m_lastTitlebarPressMs != 0 && now - m_lastTitlebarPressMs < 400)
+    if (m_titlebarDoubleClick.press())
     {
-        m_lastTitlebarPressMs = 0;
         toggleMaximized();
         return;
     }
-
-    m_lastTitlebarPressMs = now;
 
     // Drag: move, the title bar kept below the top of the output's available area (the top bar).
     if (m_toplevel.moveSession().start(e, CursorPos()))
@@ -733,8 +727,7 @@ bool SSD::PointerButton(const Hit &hit, const CZPointerButtonEvent &e) noexcept
 
 SSD::Shadow::Shadow() noexcept : AKNinePatch()
 {
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
     layout().setPositionType(YGPositionTypeAbsolute);
 
     // The window covers the middle: nothing to draw there.
@@ -787,8 +780,7 @@ SSD::Frame::Frame(SSD &ssd) noexcept : AKContainer(YGFlexDirectionColumn, false)
     layout().setPositionType(YGPositionTypeAbsolute);
 
     // Only its children (title bar, resize areas) take input.
-    SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
 }
 
 void SSD::WarmUp() noexcept

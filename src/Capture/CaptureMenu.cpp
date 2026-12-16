@@ -13,8 +13,7 @@ CaptureMenu::CaptureMenu() noexcept :
     AKContainer(YGFlexDirectionColumn, false),
     m_blur(this)
 {
-    const SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
     layout().setPositionType(YGPositionTypeAbsolute);
     setVisible(false);
 }
@@ -25,7 +24,6 @@ void CaptureMenu::show(std::vector<Item> items, SkPoint anchor, bool above, cons
     m_hovered = -1;
     m_dark = GetCompositor()->colorScheme() == CZColorScheme::Dark;
 
-    const SkRegion empty;
     const SkColor fg { m_dark ? SkColor(0xF2FFFFFF) : SkColor(0xF2000000) };
     const SkColor dim { m_dark ? SkColor(0x66FFFFFF) : SkColor(0x59000000) };
     const SkColor header { m_dark ? SkColor(0x99FFFFFF) : SkColor(0x80000000) };
@@ -42,7 +40,7 @@ void CaptureMenu::show(std::vector<Item> items, SkPoint anchor, bool above, cons
         if (row->item.type == Item::Separator)
         {
             row->line = std::make_unique<AKSolidColor>(CZAdaptiveColor(m_dark ? SkColor(0x26FFFFFF) : SkColor(0x1F000000)), this);
-            row->line->setInputRegion(&empty);
+            row->line->setPassive();
             row->line->layout().setPositionType(YGPositionTypeAbsolute);
             row->line->layout().setPosition(YGEdgeLeft, Padding + 9);
             row->line->layout().setPosition(YGEdgeTop, height + h / 2);
@@ -52,7 +50,7 @@ void CaptureMenu::show(std::vector<Item> items, SkPoint anchor, bool above, cons
         else
         {
             row->highlight = std::make_unique<AKRoundSolidColor>(SkColor(0xFF0A82FF), CZBorderRadius::Make(5), this);
-            row->highlight->setInputRegion(&empty);
+            row->highlight->setPassive();
             row->highlight->layout().setPositionType(YGPositionTypeAbsolute);
             row->highlight->layout().setPosition(YGEdgeLeft, row->rect.x());
             row->highlight->layout().setPosition(YGEdgeTop, row->rect.y());
@@ -61,7 +59,7 @@ void CaptureMenu::show(std::vector<Item> items, SkPoint anchor, bool above, cons
             row->highlight->setVisible(false);
 
             row->text = std::make_unique<AKText>(row->item.title, this);
-            row->text->setInputRegion(&empty);
+            row->text->setPassive();
             row->text->setFontSize(row->item.type == Item::Header ? 12.f : FontSize);
 
             if (row->item.type == Item::Header)
@@ -75,7 +73,7 @@ void CaptureMenu::show(std::vector<Item> items, SkPoint anchor, bool above, cons
             if (row->item.checked)
             {
                 row->check = std::make_unique<AKFontIcon>("check", CheckSize, this);
-                row->check->setInputRegion(&empty);
+                row->check->setPassive();
                 row->check->enableReplaceImageColor(true);
                 row->check->setColor(fg);
                 row->check->layout().setPositionType(YGPositionTypeAbsolute);

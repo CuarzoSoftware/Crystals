@@ -43,8 +43,7 @@ namespace
             time(Clock::now()), pos(pos),
             circle(SkColorSetA(SK_ColorBLACK, 90), CZBorderRadius::Make(ClickRadius), &GetScene()->top)
         {
-            const SkRegion empty;
-            circle.setInputRegion(&empty);
+            circle.setPassive();
             circle.layout().setPositionType(YGPositionTypeAbsolute);
             update(0.f);
         }

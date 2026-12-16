@@ -4,8 +4,7 @@
 
 CanvasNode::CanvasNode(AKNode *parent) noexcept : AKBakeable(parent)
 {
-    const SkRegion empty;
-    setInputRegion(&empty);
+    setPassive();
 }
 
 void CanvasNode::redraw() noexcept

@@ -318,7 +318,6 @@ Workspaces::Space &Workspaces::insert(size_t index, ToplevelRole *toplevel) noex
 {
     auto space { std::make_unique<Space>() };
     space->toplevel.reset(toplevel);
-    const SkRegion empty;
 
     if (toplevel)
     {
@@ -342,7 +341,7 @@ Workspaces::Space &Workspaces::insert(size_t index, ToplevelRole *toplevel) noex
     }
 
     space->backdrop->layout().setPositionType(YGPositionTypeAbsolute);
-    space->backdrop->setInputRegion(&empty);
+    space->backdrop->setPassive();
 
     index = std::min(index, m_spaces.size());
     Space &ref { *space };

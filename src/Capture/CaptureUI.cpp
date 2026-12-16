@@ -240,8 +240,7 @@ namespace
             box(bg, CZBorderRadius::Make(6), parent),
             text("", &box)
         {
-            const SkRegion empty;
-            box.setInputRegion(&empty);
+            box.setPassive();
             box.layout().setPositionType(YGPositionTypeAbsolute);
             box.layout().setAlignItems(YGAlignCenter);
             box.layout().setJustifyContent(YGJustifyCenter);
@@ -281,8 +280,7 @@ namespace
         Button(AKNode *parent) noexcept :
             bg(SK_ColorTRANSPARENT, CZBorderRadius::Make(8), parent)
         {
-            const SkRegion empty;
-            bg.setInputRegion(&empty);
+            bg.setPassive();
             bg.layout().setPositionType(YGPositionTypeAbsolute);
             bg.layout().setAlignItems(YGAlignCenter);
             bg.layout().setJustifyContent(YGJustifyCenter);
@@ -434,8 +432,7 @@ namespace
         dark = GetCompositor()->colorScheme() == CZColorScheme::Dark;
         pointer = cursor()->pos();
 
-        const SkRegion empty;
-        root.setInputRegion(&empty);
+        root.setPassive();
         root.layout().setPositionType(YGPositionTypeAbsolute);
         root.enableChildrenClipping(false);
 
@@ -452,7 +449,7 @@ namespace
 
         for (AKNode *n : nodes)
         {
-            n->setInputRegion(&empty);
+            n->setPassive();
             n->layout().setPositionType(YGPositionTypeAbsolute);
             n->setParent(&root);
             n->setVisible(false);
@@ -475,13 +472,13 @@ namespace
         coords.box.setParent(&root);
         hint.box.setParent(&root);
 
-        bar.setInputRegion(&empty);
+        bar.setPassive();
         bar.layout().setPositionType(YGPositionTypeAbsolute);
         bar.setParent(&root);
         bar.setVisible(false);
         tooltip.box.setParent(&root);
 
-        countdownBox.setInputRegion(&empty);
+        countdownBox.setPassive();
         countdownBox.layout().setPositionType(YGPositionTypeAbsolute);
         countdownBox.layout().setAlignItems(YGAlignCenter);
         countdownBox.layout().setJustifyContent(YGJustifyCenter);
@@ -626,7 +623,6 @@ namespace
         separators.clear();
         optionsButton = actionButton = nullptr;
 
-        const SkRegion empty;
         const SkColor fg { dark ? SkColor(0xF2FFFFFF) : SkColor(0xE6000000) };
 
         const auto makeButton = [&](const char *icon, const char *badge, const std::string &tip, std::function<void()> action) {
@@ -635,7 +631,7 @@ namespace
             if (icon)
             {
                 b->icon = std::make_unique<AKFontIcon>(icon, 24, &b->bg);
-                b->icon->setInputRegion(&empty);
+                b->icon->setPassive();
                 b->icon->enableReplaceImageColor(true);
                 b->icon->setColor(fg);
             }
@@ -644,7 +640,7 @@ namespace
             if (badge)
             {
                 b->badge = std::make_unique<AKFontIcon>(badge, 11, &b->bg);
-                b->badge->setInputRegion(&empty);
+                b->badge->setPassive();
                 b->badge->enableReplaceImageColor(true);
                 b->badge->setColor(fg);
                 b->badge->layout().setPositionType(YGPositionTypeAbsolute);
@@ -661,14 +657,14 @@ namespace
         const auto makeText = [&](const std::string &title, bool chevron, std::function<void()> action) {
             auto *b { makeButton(nullptr, nullptr, "", std::move(action)) };
             b->text = std::make_unique<AKText>(title, &b->bg);
-            b->text->setInputRegion(&empty);
+            b->text->setPassive();
             b->text->setFontSize(13.f);
             b->text->setTextColor(CZAdaptiveColor(fg));
 
             if (chevron)
             {
                 b->chevron = std::make_unique<AKFontIcon>("expand_more", 16, &b->bg);
-                b->chevron->setInputRegion(&empty);
+                b->chevron->setPassive();
                 b->chevron->enableReplaceImageColor(true);
                 b->chevron->setColor(fg);
             }
@@ -678,7 +674,7 @@ namespace
 
         const auto separator = [&]{
             auto s { std::make_unique<AKSolidColor>(CZAdaptiveColor(dark ? SkColor(0x33FFFFFF) : SkColor(0x26000000)), &bar) };
-            s->setInputRegion(&empty);
+            s->setPassive();
             s->layout().setPositionType(YGPositionTypeAbsolute);
             separators.push_back(std::move(s));
         };
@@ -697,7 +693,7 @@ namespace
             stop->icon->setIconFromName("stop_circle");
             stop->icon->setColor(SkColor(0xFFFF453A));
             stop->text = std::make_unique<AKText>("Stop Recording", &stop->bg);
-            stop->text->setInputRegion(&empty);
+            stop->text->setPassive();
             stop->text->setFontSize(13.f);
             stop->text->setTextColor(CZAdaptiveColor(fg));
             stop->prominent = true;

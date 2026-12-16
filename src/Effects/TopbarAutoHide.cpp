@@ -333,8 +333,7 @@ void TopbarAutoHide::updateMirrors() noexcept
 
         auto &m { m_mirrors.emplace_back(std::make_unique<Mirror>()) };
         m->surface.reset(bar);
-        const SkRegion empty;
-        m->node.setInputRegion(&empty);
+        m->node.setPassive();
         m->node.enableAutoDamage(false);
         m->node.setSrcRectMode(AKImage::SrcRectMode::Custom);
         m->node.layout().setPositionType(YGPositionTypeAbsolute);

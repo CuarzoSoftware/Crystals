@@ -20,10 +20,9 @@ VolumeHUD::VolumeHUD() noexcept :
     m_blur(this)
 {
     // Only shown: never takes input.
-    const SkRegion empty;
-    setInputRegion(&empty);
-    m_icon.setInputRegion(&empty);
-    m_bar.setInputRegion(&empty);
+    setPassive();
+    m_icon.setPassive();
+    m_bar.setPassive();
 
     layout().setPositionType(YGPositionTypeAbsolute);
     layout().setWidth(Size);
@@ -46,7 +45,7 @@ VolumeHUD::VolumeHUD() noexcept :
     for (auto &segment : m_segments)
     {
         segment = std::make_unique<AKSolidColor>(CZAdaptiveColor(0), &m_bar);
-        segment->setInputRegion(&empty);
+        segment->setPassive();
         segment->layout().setFlex(1.f);
         segment->layout().setHeight(BarHeight);
     }

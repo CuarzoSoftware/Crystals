@@ -1,6 +1,7 @@
 #ifndef SSD_H
 #define SSD_H
 
+#include <CZ/Core/CZDoubleClick.h>
 #include <Core/Types.h>
 #include <AK/Nodes/AKContainer.h>
 #include <AK/Nodes/AKNinePatch.h>
@@ -164,7 +165,7 @@ private:
     ToplevelRole &m_toplevel;
     bool m_active { true };
     bool m_buttonsHover { false };
-    UInt32 m_lastTitlebarPressMs { 0 };
+    CZDoubleClick m_titlebarDoubleClick;
 
     std::string m_fullTitle;
     Int32 m_titleWidth { -1 }; // Width the shown title was fitted to

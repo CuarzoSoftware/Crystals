@@ -14,8 +14,7 @@ ResizeBlackout::ResizeBlackout(Output &output) noexcept :
         [this](CZAnimation *a){ m_black.setOpacity(1.f - SkScalar(CZEase::OutCubic(a->value()))); },
         [this](CZAnimation*){ m_black.setVisible(false); })
 {
-    const SkRegion empty;
-    m_black.setInputRegion(&empty); // Only drawn: input goes on as usual
+    m_black.setPassive(); // Only drawn: input goes on as usual
     m_black.layout().setPositionType(YGPositionTypeAbsolute);
     m_black.setVisible(false);
 }

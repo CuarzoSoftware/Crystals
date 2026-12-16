@@ -259,7 +259,6 @@ bool ShowDesktop::activate() noexcept
      * windows once they're back. In the animations layer (above every window), the snapshots
      * coming back would cover it until they're gone. */
     AKContainer &parent { GetScene()->layers[Scene::Middle] };
-    const SkRegion empty;
 
     for (LOutput *o : compositor()->outputs())
     {
@@ -268,7 +267,7 @@ bool ShowDesktop::activate() noexcept
 
         for (AKContainer *c : { &screen.clip, &screen.layer })
         {
-            c->setInputRegion(&empty);
+            c->setPassive();
             c->layout().setPositionType(YGPositionTypeAbsolute);
         }
 
@@ -280,7 +279,7 @@ bool ShowDesktop::activate() noexcept
 
     for (Window &w : m_windows)
     {
-        w.node.setInputRegion(&empty);
+        w.node.setPassive();
         w.node.enableAutoDamage(true);
         w.node.layout().setPositionType(YGPositionTypeAbsolute);
 

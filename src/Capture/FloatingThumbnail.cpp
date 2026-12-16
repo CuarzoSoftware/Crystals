@@ -133,8 +133,7 @@ namespace
 
     Thumbnail::Thumbnail(FloatingThumbnail::Item &&it) noexcept : item(std::move(it))
     {
-        const SkRegion empty;
-        root.setInputRegion(&empty);
+        root.setPassive();
         root.layout().setPositionType(YGPositionTypeAbsolute);
         root.setParent(&GetScene()->captureContent);
 

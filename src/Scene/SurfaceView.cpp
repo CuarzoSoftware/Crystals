@@ -34,10 +34,8 @@ SurfaceView::SurfaceView(Surface &surface) noexcept :
     toplevels.layout().setAnchorNode(&GetScene()->root);
 
     // The view itself carries the surface's input region (syncInputRegion()), its parts take none.
-    const SkRegion empty;
-
     for (AKNode *part : std::initializer_list<AKNode*>{ &below, &view, &bottomLeft, &bottomMiddle, &bottomRight, &above, &popups, &toplevels })
-        part->setInputRegion(&empty);
+        part->setPassive();
 
     view.layout().setPositionType(YGPositionTypeRelative);
     view.enableAutoDamage(false);

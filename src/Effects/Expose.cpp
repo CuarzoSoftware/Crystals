@@ -928,6 +928,32 @@ void Expose::restackWindows() noexcept
     }
 }
 
+void Expose::lowerBelowWindows() noexcept
+{
+    // At the bottom of the windows' layer, like Show Desktop's: the windows shown through snapshots
+    // are hidden, only those not in Exposé are drawn over it
+    AKContainer &parent { GetScene()->layers[Scene::Middle] };
+    const auto lower = [&parent](AKNode &node)
+    {
+        node.setParent(nullptr);
+
+        if (parent.children(true).empty())
+            node.setParent(&parent);
+        else
+            node.insertBefore(parent.children(true).front());
+    };
+
+    // Top to bottom: the bar, a window chosen before (see close()), the others
+    for (auto &screen : m_screens)
+        lower(screen->bar);
+
+    for (auto &w : m_windows)
+        if (w->node.parent() == &GetScene()->expose)
+            lower(w->node);
+
+    lower(m_windowsClip);
+}
+
 void Expose::apply() noexcept
 {
     const SkScalar p { SkScalar(std::max(0.0, m_progress)) };
@@ -1048,6 +1074,8 @@ void Expose::deactivate() noexcept
         return;
 
     m_active = false; // The heartbeat stops by itself (this may be a rendering thread)
+    m_leavingForNew = false;
+    m_leaveDelay = 0;
 
     for (Surface *surface : GetSurfaces())
     {
@@ -1082,6 +1110,7 @@ void Expose::deactivate() noexcept
 void Expose::animateTo(Float64 target, Float64 velocity) noexcept
 {
     m_open = target > 0.5;
+    m_leaveDelay = 0;
     notify(m_open);
 
     if (m_open)
@@ -1133,7 +1162,7 @@ void Expose::Toggle() noexcept
 {
     Expose *e { Get(true) };
 
-    if (e->m_zoomThumb)
+    if (e->m_zoomThumb || LeavingForNew() || ShowDesktop::LeavingForNew())
         return;
 
     if (e->m_open)
@@ -1142,7 +1171,7 @@ void Expose::Toggle() noexcept
         e->animateTo(1.0, 0.0);
 }
 
-bool Expose::LeaveFor(ToplevelRole &toplevel) noexcept
+bool Expose::LeaveFor(ToplevelRole &toplevel, bool isNew) noexcept
 {
     Expose *e { Get(false) };
 
@@ -1150,8 +1179,38 @@ bool Expose::LeaveFor(ToplevelRole &toplevel) noexcept
     if (!e || !e->m_active || !e->m_open || e->m_zoomThumb)
         return false;
 
+    e->m_leavingForNew = isNew;
     e->close(&toplevel);
     return true;
+}
+
+void Expose::LeaveForNew(ToplevelRole &toplevel) noexcept
+{
+    Expose *e { Get(false) };
+
+    if (!e || !e->m_active || e->m_zoomThumb || toplevel.surface()->parent() || toplevel.isFullscreen() ||
+        toplevel.pendingConfiguration().windowState.has(CZWinFullscreen))
+        return;
+
+    // Else closing already
+    if (e->m_open || e->m_swiping)
+    {
+        e->m_swiping = false;
+        e->close(&toplevel);
+
+        // The window shows up right away, the rest holds still meanwhile (see ProcessPending())
+        e->m_spring.pause();
+        e->m_spring.setStiffness(SpringStiffness);
+        e->m_leaveDelay = NewWindowDelay;
+    }
+
+    e->m_leavingForNew = true;
+    e->lowerBelowWindows();
+}
+
+bool Expose::LeavingForNew() noexcept
+{
+    return Active() && s_expose->m_leavingForNew;
 }
 
 void Expose::WindowsChanged() noexcept
@@ -1214,9 +1273,34 @@ void Expose::ProcessPending(Output &output) noexcept
         e->apply();
     }
 
+    // A new window showed up: its first frames are over, the rest goes back now (see LeaveForNew())
+    if (e->m_leaveDelay > 0 && e->m_output == &output)
+    {
+        if (--e->m_leaveDelay == 0)
+            e->m_spring.reset();
+
+        e->repaint();
+    }
+
+    bool moved { false };
+
     for (auto &w : e->m_windows)
-        if (w->dirty && w->output == &output)
-            e->snapshot(*w);
+    {
+        if (!w->dirty || w->output != &output)
+            continue;
+
+        const SkRect from { w->from }, slot { w->slot };
+        const auto margins { w->margins };
+        e->snapshot(*w);
+        moved |= from != w->from || slot != w->slot ||
+                 margins.left() != w->margins.left() || margins.top() != w->margins.top() ||
+                 margins.right() != w->margins.right() || margins.bottom() != w->margins.bottom();
+    }
+
+    // Laid out with their new snapshots right away: e.g. a window's shadow shrinks when another is
+    // activated, it'd jump for a frame otherwise
+    if (moved)
+        e->apply();
 }
 
 void Expose::release() noexcept
@@ -1305,7 +1389,8 @@ void Expose::SwipeBegin() noexcept
 {
     Expose *e { Get(true) };
 
-    if (e->m_zoomThumb)
+    // The whole swipe is ignored
+    if (e->m_zoomThumb || LeavingForNew() || ShowDesktop::LeavingForNew())
         return;
 
     e->m_swiping = true;
@@ -1466,7 +1551,8 @@ bool Expose::PointerMove() noexcept
     Expose &x { *s_expose };
     const SkScalar p { SkScalar(std::clamp(x.m_progress, 0.0, 1.0)) };
 
-    // The hovered thumbnail (or its close button, partly outside it)
+    // The hovered thumbnail: also above and below it, the whole height of the bar (or its close
+    // button, partly outside it)
     for (auto &screen : x.m_screens)
     {
         const SkIRect &r { screen->output->rect() };
@@ -1477,7 +1563,7 @@ bool Expose::PointerMove() noexcept
             hovered = screen->hovered;
         else
             for (auto &t : screen->thumbs)
-                if (t->rect.makeOffset(bar).contains(pos.x(), pos.y()))
+                if (t->box.visible() && SkRect::MakeXYWH(bar.x() + t->rect.x(), bar.y(), t->rect.width(), screen->barHeight).contains(pos.x(), pos.y()))
                     hovered = t->workspace;
 
         x.setHovered(*screen, onIt ? hovered : SIZE_MAX);
@@ -1503,7 +1589,6 @@ void Expose::animateRemoval(Screen &screen, Thumb &thumb) noexcept
 
     // Above everything of Exposé, clipped like the thumbnail
     r->box.setPassive();
-    r->box.enableChildrenClipping(true);
     r->box.layout().setPositionType(YGPositionTypeAbsolute);
     r->box.setParent(&GetScene()->expose);
 
@@ -1513,25 +1598,42 @@ void Expose::animateRemoval(Screen &screen, Thumb &thumb) noexcept
     r->fill.layout().setHeightPercent(100.f);
     r->fill.setParent(&r->box);
 
-    // Its windows as laid out in it (fractions of it: they shrink with it)
+    // What it showed, as laid out in it (fractions of it: they shrink with it)
     const SkScalar w { std::max(1.f, thumb.rect.width()) }, h { std::max(1.f, thumb.rect.height()) };
-
-    for (auto &win : m_windows)
+    const auto add = [&](AKImage &from)
     {
-        if (win->output != screen.output || win->workspace != thumb.workspace || !win->thumb.image())
-            continue;
+        if (!from.image())
+            return;
 
-        auto &l { win->thumb.layout() };
+        auto &l { from.layout() };
         AKImage &img { r->images.emplace_back() };
         img.setPassive();
-        img.setImage(win->thumb.image());
+        img.setImage(from.image());
         img.layout().setPositionType(YGPositionTypeAbsolute);
         img.layout().positionPercent(YGEdgeLeft, 100.f * l.calculatedLeft() / w);
         img.layout().positionPercent(YGEdgeTop, 100.f * l.calculatedTop() / h);
         img.layout().setWidthPercent(100.f * l.calculatedWidth() / w);
         img.layout().setHeightPercent(100.f * l.calculatedHeight() / h);
         img.setParent(&r->box);
+    };
+
+    if (thumb.desktop.visible())
+        add(thumb.desktop);
+
+    for (auto &win : m_windows)
+    {
+        if (win->output != screen.output || win->workspace != thumb.workspace)
+            continue;
+
+        add(win->thumb);
+
+        // Their images are updated in place when they draw: these stay as they are, the next
+        // snapshots go to others
+        win->cache = std::make_unique<Snapshot::Cache>();
     }
+
+    if (thumb.topbar.visible())
+        add(thumb.topbar);
 
     Removed *raw { r.get() };
     const auto step = [this, raw](Float64 t)
@@ -1545,10 +1647,7 @@ void Expose::animateRemoval(Screen &screen, Thumb &thumb) noexcept
         raw->box.layout().setPosition(YGEdgeTop, rect.y());
         raw->box.layout().setWidth(std::max(1.f, rect.width()));
         raw->box.layout().setHeight(std::max(1.f, rect.height()));
-        raw->fill.setOpacity(1.f - e);
-
-        for (AKImage &img : raw->images)
-            img.setOpacity(1.f - e);
+        raw->box.setOpacity(1.f - e);
 
         repaint();
     };
@@ -2034,19 +2133,18 @@ bool Expose::PointerButton(const CZPointerButtonEvent &e) noexcept
         return true;
     }
 
-    // A workspace: the desktop grows into it right away, fullscreen ones on release (unless dragged)
+    // A workspace: the first one, always in its place, right away. Others on release (unless
+    // dragged), the current one too
     if (Thumb *thumb { x.thumbAt(pos, &screen) })
     {
-        // The current one: back to it (no zoom)
-        if (Workspaces *ws { Workspaces::Of(screen->output) }; ws && thumb->workspace == ws->current())
-        {
-            x.close();
-            return true;
-        }
-
         if (thumb->workspace == 0)
         {
-            x.zoomInto(*screen, *thumb);
+            // Already the current one: back to it (no zoom)
+            if (Workspaces *ws { Workspaces::Of(screen->output) }; ws && ws->current() == 0)
+                x.close();
+            else
+                x.zoomInto(*screen, *thumb);
+
             return true;
         }
 

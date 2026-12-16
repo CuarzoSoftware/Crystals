@@ -13,6 +13,7 @@
 #include <AK/Nodes/AKContainer.h>
 #include <AK/Nodes/AKImage.h>
 #include <AK/Nodes/AKSolidColor.h>
+#include <AK/Nodes/AKSubScene.h>
 #include <AK/Nodes/AKOutline.h>
 #include <AK/Effects/AKBackgroundBlurEffect.h>
 #include <AK/Effects/AKEdgeShadow.h>
@@ -40,17 +41,20 @@
  *   workspace thumbnail or nowhere. A thumbnail grows from the bar until it fills the screen,
  *   becoming that workspace (switched to right away, hidden meanwhile, see Workspaces::jumpTo());
  *   the current one's just closes it.
+ * - Closed too by a window activated from outside (e.g. from the dock), like clicking it. A new one
+ *   isn't animated: it shows up in its place, on top, while the others go back (see LeaveForNew()).
  * - Hovering a window outlines it (its geometry, not client-drawn shadows) and shows a close button
  *   on its corner (asks it to close); dragging it onto another desktop's thumbnail moves it there
  *   (elsewhere: back where it was).
  * - A sideways three finger swipe (or Ctrl+Super+Left/Right) switches workspaces meanwhile: each
  *   workspace's windows are laid out on their own and slide with it (the bar stays, its outline
  *   follows the current one).
- * - Fullscreen workspaces' thumbnails can be dragged along the bar to reorder them (the desktop
- *   stays first); a click (no drag) grows into the workspace.
+ * - Workspaces' thumbnails can be dragged along the bar to reorder them, the current one's too (the
+ *   first desktop stays first); a click (no drag) grows into the workspace.
  * - A plus button on the right of the bar adds a desktop workspace: hovering it peeks the new
  *   desktop in from the edge, a click grows it into the last slot (the others making room).
- * - Hovering a workspace's thumbnail (not the first desktop's) shows a close button on its corner: the workspace
+ * - Hovering a workspace's thumbnail, or the bar above or below it (not the first desktop's), shows a
+ *   close button on its corner: the workspace
  *   is removed, its window leaving fullscreen (back to the desktop). The desktop can't be removed.
  * - The dock keeps working: it's shown while Exposé is (Shelf hides it again if it auto-hides),
  *   told through the session bus (org.cuarzo.Crystals ExposeChanged(b shown, s output name) on
@@ -74,6 +78,11 @@ public:
     static constexpr Float64 SpringStiffness { 13000.0 };
     static constexpr Float64 CloseStiffness { 19000.0 }; // Closing is a bit faster
     static constexpr Float64 SwipeFollowStiffness { 70000.0 };
+
+    /// Frames everything holds still when a new window closes it (see LeaveForNew()): the first ones
+    /// with it are slow (it's drawing for the first time, the GPU was idle), and the spring moves the
+    /// most right after starting.
+    static constexpr Int32 NewWindowDelay { 3 };
 
     /// A workspace thumbnail growing until it fills the screen (faster than opening/closing).
     static constexpr Float64 ZoomStiffness { 22000.0 };
@@ -139,9 +148,25 @@ public:
      * @brief A window was asked to be activated from outside (e.g. clicked or launched from the
      *        dock): if open, closes onto it, like clicking it.
      *
+     * @param isNew It's being mapped: not opened again until it's closed (see LeavingForNew()).
      * @return `true` if it closed (it activates and raises @p toplevel), `false` if it wasn't open.
      */
-    static bool LeaveFor(ToplevelRole &toplevel) noexcept;
+    static bool LeaveFor(ToplevelRole &toplevel, bool isNew = false) noexcept;
+
+    /**
+     * @brief A new, activated window is being mapped: if open, closes showing it as usual (live,
+     *        where it is, on top of everything of Exposé) while the rest goes back to its place.
+     *
+     * Before WindowsChanged(): the others aren't laid out again to make room for it. Not for
+     * dialogs (hidden with their window) nor fullscreen windows (they get their own workspace).
+     *
+     * Also while it's being opened by a swipe (dropped) or closing already.
+     */
+    static void LeaveForNew(ToplevelRole &toplevel) noexcept;
+
+    /// Closing because a new window opened: neither it nor Show Desktop can be shown by the user
+    /// until it's done.
+    static bool LeavingForNew() noexcept;
 
     /// Ctrl+Super+Up/Down, Escape. Returns `true` if the key was taken.
     static bool KeyEvent(const CZKeyboardKeyEvent &e) noexcept;
@@ -340,9 +365,9 @@ private:
     struct Removed
     {
         SkRect rect {};                      // Global, where it was
-        AKContainer box { YGFlexDirectionColumn, false };
+        AKSubScene box;                      // Faded as a single picture: nothing behind shows through
         AKSolidColor fill { CZAdaptiveColor(SK_ColorBLACK) };
-        std::list<AKImage> images;           // Its windows (their snapshots kept)
+        std::list<AKImage> images;           // As last shown: the desktop, its windows and the top bar
         CZLinearAnimation anim;
         bool done { false };
     };
@@ -360,6 +385,11 @@ private:
     AKContainer m_windowsLayer { YGFlexDirectionColumn, false, &m_windowsClip };
     void placeWindowsClip() noexcept;
     void restackWindows() noexcept;
+
+    /// Everything of it below the windows shown as usual (until built again): see LeaveForNew().
+    void lowerBelowWindows() noexcept;
+    bool m_leavingForNew { false }; // Until deactivated
+    Int32 m_leaveDelay { 0 }; // Frames left until it starts closing (see NewWindowDelay)
     std::vector<std::unique_ptr<Screen>> m_screens;
     bool m_active { false };
     Output *m_output { nullptr }; // Where it's shown (see ShownOn())

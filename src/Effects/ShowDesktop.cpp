@@ -309,6 +309,7 @@ void ShowDesktop::deactivate() noexcept
         return;
 
     m_active = false;
+    m_leavingForNew = false;
     m_progress = 0.0;
 
     // Destroyed on the next frame (this may be an animation step, see ProcessPending())
@@ -459,7 +460,7 @@ void ShowDesktop::animateTo(Float64 target, Float64 velocity) noexcept
 void ShowDesktop::Toggle() noexcept
 {
     // Exposé shows the windows its own way
-    if (Expose::Active())
+    if (Expose::Active() || LeavingForNew())
         return;
 
     ShowDesktop *s { Get(true) };
@@ -502,6 +503,20 @@ void ShowDesktop::WindowActivated(ToplevelRole *toplevel) noexcept
     Leave();
 }
 
+void ShowDesktop::WindowMapped() noexcept
+{
+    if (!Active())
+        return;
+
+    Leave(); // Unless it is already: e.g. it was activated before being mapped
+    s_showDesktop->m_leavingForNew = true;
+}
+
+bool ShowDesktop::LeavingForNew() noexcept
+{
+    return Active() && s_showDesktop->m_leavingForNew;
+}
+
 /* ------------------------------------------ Input ------------------------------------------ */
 
 bool ShowDesktop::KeyEvent(const CZKeyboardKeyEvent &e) noexcept
@@ -526,6 +541,10 @@ bool ShowDesktop::KeyEvent(const CZKeyboardKeyEvent &e) noexcept
 
 void ShowDesktop::SwipeBegin() noexcept
 {
+    // The whole swipe is ignored
+    if (LeavingForNew() || Expose::LeavingForNew())
+        return;
+
     ShowDesktop *s { Get(true) };
     s->m_swiping = true;
     s->m_swipeRaw = s->m_spring.isRunning() ? s->m_spring.to() : s->m_progress;

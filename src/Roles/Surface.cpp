@@ -120,6 +120,11 @@ void Surface::mappingChanged()
     if (toplevel())
     {
         Workspaces::Sync(*static_cast<ToplevelRole*>(toplevel()));
+
+        // E.g. an app launched from the dock: Exposé closes, the window shown as usual on top
+        if (mapped() && toplevel()->isActivated())
+            Expose::LeaveForNew(*static_cast<ToplevelRole*>(toplevel()));
+
         Expose::WindowsChanged();
 
         // A new window: launched by the user from the dock, it's shown wherever it opened. Else, if
@@ -139,7 +144,7 @@ void Surface::mappingChanged()
             const bool launched { Attention::ConsumeUserLaunch(role.appId()) };
 
             // A window appeared: the windows moved aside come back
-            ShowDesktop::WindowActivated(&role);
+            ShowDesktop::WindowMapped();
 
             if (role.attentionPending)
             {
@@ -159,8 +164,8 @@ void Surface::mappingChanged()
         {
             Workspaces::Reveal(*static_cast<ToplevelRole*>(toplevel()));
 
-            // E.g. an app launched from the dock: Exposé closes onto its window
-            Expose::LeaveFor(*static_cast<ToplevelRole*>(toplevel()));
+            // Not left for it already (see LeaveForNew() above): Exposé closes onto its window
+            Expose::LeaveFor(*static_cast<ToplevelRole*>(toplevel()), true);
         }
     }
 

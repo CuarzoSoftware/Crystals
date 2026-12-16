@@ -99,8 +99,16 @@ public:
     /// Something is being dragged (drag & drop) with the pointer: over a strip, the windows come back.
     static void DragMoved() noexcept;
 
-    /// A window was activated, mapped or restored: the windows come back.
+    /// A window was activated or restored: the windows come back.
     static void WindowActivated(ToplevelRole *toplevel) noexcept;
+
+    /// A window was mapped: the windows come back (also if they were following a swipe, dropped).
+    /// It's shown as usual, above them.
+    static void WindowMapped() noexcept;
+
+    /// The windows are coming back because a new one was mapped: neither it nor Exposé can be shown
+    /// by the user until they're back.
+    static bool LeavingForNew() noexcept;
 
     /// A surface drew: its window's snapshot is taken again on its output's next frame.
     static void SurfaceDamaged(const LSurface *surface) noexcept;
@@ -167,6 +175,7 @@ private:
     bool m_active { false };
     bool m_open { false };          // Where it's going
     Float64 m_progress { 0.0 };     // 0: windows where they are, 1: aside
+    bool m_leavingForNew { false }; // Until deactivated
     bool m_pressed { false };       // A strip pressed: its release is taken too
 
     CZSpringAnimation m_spring;

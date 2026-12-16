@@ -129,24 +129,37 @@ void Attention::Request(ToplevelRole &toplevel) noexcept
     ShellBus::EmitAppAttention(toplevel.appId());
 }
 
-// Whether @p client has a shell surface (see Crystals::IsShell()): the top bar or the dock.
+// Whether @p client is part of the shell: the top bar, the dock, Launchpad or Desk.
 static bool IsShellClient(const LClient *client) noexcept
 {
     if (!client)
         return false;
 
     for (LSurface *s : compositor()->surfaces())
-        if (s->client() == client && Crystals::IsShell(s))
+        if (s->client() == client && (Crystals::IsShell(s) || Crystals::IsLaunchpad(s) || Crystals::IsDesk(s)))
             return true;
 
     return false;
+}
+
+void ActivationTokenManager::createTokenRequest()
+{
+    // Louvre's checks: a user event of the client asking. Destroyed if refused
+    LActivationTokenManager::createTokenRequest();
+
+    // Used or expired
+    std::erase_if(m_shellTokens, [this](const std::string &key){ return !tokens().contains(key); });
+
+    // Known now: the shell's surface may be gone when it's used (e.g. Launchpad's)
+    if (token() && IsShellClient(token()->creator()))
+        m_shellTokens.insert(token()->token());
 }
 
 void ActivationTokenManager::activateSurfaceRequest(LSurface *surface)
 {
     // A token the shell got for a click on it (e.g. a menu item of the app in the top bar): the
     // user asked for it, so no attention request (the user may be elsewhere by now, see above).
-    if (IsShellClient(token()->creator()) && sessionLockManager()->state() == LSessionLockManager::Unlocked)
+    if (m_shellTokens.contains(token()->token()) && sessionLockManager()->state() == LSessionLockManager::Unlocked)
     {
         if (surface->toplevel())
             surface->toplevel()->activateRequest();

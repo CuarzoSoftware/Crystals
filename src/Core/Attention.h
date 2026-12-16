@@ -4,6 +4,8 @@
 #include <Core/Types.h>
 #include <Louvre/Manager/LActivationTokenManager.h>
 #include <memory>
+#include <string>
+#include <unordered_set>
 
 class ToplevelRole;
 
@@ -58,17 +60,22 @@ public:
 /**
  * @brief Marks the activations asked by apps (xdg-activation tokens), see Attention.
  *
- * Tokens created by the shell (Firmament's top bar, Shelf's dock) are honored even if the shell no
+ * Tokens created by the shell (Firmament's top bar, Shelf's dock, Launchpad, Desk) are honored even if the shell no
  * longer has the pointer/keyboard focus when an app uses them: e.g. Firmament forwards a click on
  * an app's menu item along with a token, and by the time the app shows the window it opens (a
- * dialog, its About window...), the menu is closed and the pointer is over the app. Louvre already
+ * dialog, its About window...), the menu is closed and the pointer is over the app. Or the user
+ * opens an app already running from Launchpad, which hides right away. Louvre already
  * checked, when the token was created, that it came from a user event on the shell.
  */
 class ActivationTokenManager final : public LActivationTokenManager
 {
 public:
     using LActivationTokenManager::LActivationTokenManager;
+    void createTokenRequest() override;
     void activateSurfaceRequest(LSurface *surface) override;
+
+private:
+    std::unordered_set<std::string> m_shellTokens; // Of tokens(), those the shell created
 };
 
 #endif // ATTENTION_H

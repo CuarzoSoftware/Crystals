@@ -36,12 +36,12 @@
 #include <Core/Events/CZPointerPinchUpdateEvent.h>
 #include <Core/Events/CZPointerPinchEndEvent.h>
 #include <Core/ShellBus.h>
-#include <Louvre/Seat/LDND.h>
+#include <Seat/DND.h>
 #include <Louvre/Roles/LToplevelMoveSession.h>
 #include <Louvre/Roles/LToplevelResizeSession.h>
 #include <linux/input-event-codes.h>
 
-static void SetShapeCursor(CZCursorShape shape) noexcept
+void Pointer::SetShape(CZCursorShape shape) noexcept
 {
     auto source { cursor()->source() };
     auto shapeSource { source ? source->asShape() : nullptr };
@@ -211,7 +211,7 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
         LPointer::pointerMoveEvent(e);
 
         if (!focus())
-            SetShapeCursor(CZCursorShape::Default);
+            SetShape(CZCursorShape::Default);
 
         return;
     }
@@ -236,7 +236,7 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
         {
             cursor()->repaintOutputs(true);
             setFocus(nullptr);
-            SetShapeCursor(CZCursorShape::Default);
+            SetShape(CZCursorShape::Default);
             return;
         }
 
@@ -271,7 +271,7 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
         {
             cursor()->repaintOutputs(true);
             setFocus(nullptr);
-            SetShapeCursor(CZCursorShape::Default);
+            SetShape(CZCursorShape::Default);
             return;
         }
 
@@ -289,7 +289,7 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
             cursor()->repaintOutputs(true);
             setFocus(nullptr);
             SSD::PointerMotion({});
-            SetShapeCursor(CZCursorShape::Default);
+            SetShape(CZCursorShape::Default);
             return;
         }
 
@@ -330,18 +330,25 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
     // Decorations: hover looks and cursor, handled here (never through Kay events).
     if (const auto shape { SSD::PointerMotion(decoration) })
     {
-        SetShapeCursor(*shape);
+        SetShape(*shape);
         return;
     }
 
     if (buttonPressed)
     {
-        SetShapeCursor(CZCursorShape::Default);
+        SetShape(CZCursorShape::Default);
         return;
     }
 
     e.pos = cursor()->pos();
     kay->core()->sendEvent(e, *kay);
+
+    // Drags show what dropping would do
+    if (auto *dnd { static_cast<DND*>(seat()->dnd()) }; dnd->setsCursor())
+    {
+        dnd->updateCursor();
+        return;
+    }
 
     // Keep the client surface cursor
     if (focus())
@@ -356,10 +363,16 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
                 node = node->parent();
 
         if (node->cursor())
-            SetShapeCursor(*node->cursor());
+            SetShape(*node->cursor());
         else
             cursor()->setVisible(false);
     }
+}
+
+void Pointer::setCursorRequest(std::shared_ptr<LCursorSource> source) noexcept
+{
+    if (!static_cast<DND*>(seat()->dnd())->setsCursor())
+        LPointer::setCursorRequest(source);
 }
 
 void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)

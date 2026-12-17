@@ -3,6 +3,7 @@
 
 #include <Louvre/Seat/LPointer.h>
 #include <Core/Types.h>
+#include <Core/CZCursorShape.h>
 
 class Pointer final : public LPointer
 {
@@ -36,6 +37,12 @@ public:
 
     /// An output drew a frame: once animations end (workspaces, Exposé, windows...), scheduleRefresh().
     void outputPainted() noexcept;
+
+    // Not while a drag shows its own (see DND)
+    void setCursorRequest(std::shared_ptr<LCursorSource> source) noexcept override;
+
+    /// Shows the cursor with a shape of the theme.
+    static void SetShape(CZCursorShape shape) noexcept;
 
 private:
     /**

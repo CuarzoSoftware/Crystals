@@ -116,4 +116,11 @@ endif
 # The Screenshot app (the toolbar, like ⇧⌘5)
 install_data('data/org.cuarzo.Screenshot.desktop', install_dir : get_option('datadir') / 'applications')
 
+# Cuarzo's interface sounds (the "cuarzo" sound theme), played
+# through PlayInterfaceSound (see SoundSettings) by Crystals and the shell (e.g. Mail, the dock)
+install_data('data/sounds/cuarzo/index.theme', install_dir : get_option('datadir') / 'sounds' / 'cuarzo')
+install_data('data/sounds/cuarzo/stereo/mail-sent.oga', 'data/sounds/cuarzo/stereo/trash-add.oga',
+             'data/sounds/cuarzo/stereo/trash-empty.oga', 'data/sounds/cuarzo/stereo/dock-poof.oga',
+             install_dir : get_option('datadir') / 'sounds' / 'cuarzo' / 'stereo')
+
 # The session launcher and display manager entry are installed by cz-portal

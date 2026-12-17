@@ -14,6 +14,10 @@
  * - ScrollZoom (false by default): scrolling while holding ZoomModifier zooms the screen under the
  *   cursor in and out (see Zoom). Turned off, the zoomed screens go back to normal.
  * - ZoomModifier: `Super` (the default), `Control` or `Alt`.
+ * - ReduceTransparency (false by default): apps get no background blur (both protocols, see
+ *   SurfaceBlurManager), so their menus, bars and sidebars are opaque. Applied to the windows
+ *   already open too. Crystals' own blur (Exposé's bar, the volume HUD, the screenshot UI...) is
+ *   opaque too.
  */
 class AccessibilitySettings
 {
@@ -26,6 +30,7 @@ public:
 
     static bool ScrollZoom() noexcept;
     static Modifier ZoomModifier() noexcept;
+    static bool ReduceTransparency() noexcept;
 };
 
 #endif // ACCESSIBILITYSETTINGS_H

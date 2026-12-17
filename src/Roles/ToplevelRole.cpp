@@ -107,6 +107,27 @@ void ToplevelRole::configureRequest()
     // The decoration mode first: the sizes below depend on it.
     LToplevelRole::configureRequest();
 
+    // Before its first buffer, it's only on the output it will be placed on (the cursor's, see
+    // placeMapped()): told now, with that output's scale, it draws its first frame at it. Not
+    // still on another one (e.g. where it was before being unmapped), or it would draw at the
+    // largest of their scales and again once mapped.
+    if (!surface()->mapped())
+    {
+        LOutput *target { exclusiveOutput() ? exclusiveOutput() : cursor()->output() };
+
+        if (target)
+        {
+            // Left first: the preferred scale sent is then the target's alone
+            const std::vector<LOutput*> outputs { surface()->outputs().begin(), surface()->outputs().end() };
+
+            for (LOutput *o : outputs)
+                if (o != target)
+                    surface()->sendOutputLeaveEvent(o);
+
+            surface()->sendOutputEnterEvent(target);
+        }
+    }
+
     // Landing in another workspace (e.g. the user is in a fullscreen window's): not activated, its
     // dock icon bounces instead (see Attention)
     if (!surface()->mapped() && Attention::WouldLeave(*this) && !Attention::IsUserLaunch(appId()))

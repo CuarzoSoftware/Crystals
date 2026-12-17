@@ -73,6 +73,14 @@ public:
     /// Whether the desktop is the active "app" (see activateDesk()).
     bool deskActive() const noexcept { return m_deskActive; }
 
+    /**
+     * @brief The active window closed and @p toplevel was picked to take over (see
+     *        Workspaces::activateCurrent()): if no window is active meanwhile, its menus are
+     *        announced right away, not once it acks the activation (the bar would show the desktop's
+     *        menus in between). nullptr forgets it (see Seat::activeToplevelChanged()).
+     */
+    void setActivating(CZ::LToplevelRole *toplevel) noexcept;
+
     /// A toplevel was activated: the desktop (or an app without windows) is no longer the active "app".
     void deactivateDesk() noexcept { m_deskActive = false; m_windowlessApp = nullptr; }
 
@@ -116,6 +124,7 @@ private:
     CZColorScheme m_colorScheme { CZColorScheme::Light };
     std::shared_ptr<CZColorSchemeMonitor> m_colorSchemeMonitor;
     bool m_deskActive { false };
+    CZWeak<CZ::LToplevelRole> m_activating; // See setActivating()
     Client *m_windowlessApp { nullptr }; // See appIdOwned()
     std::string m_windowlessAppId;
     bool m_restacking { false };

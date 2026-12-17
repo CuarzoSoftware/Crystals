@@ -18,10 +18,13 @@ struct sd_bus;
  *   opened from the desktop icon at that rect (global coordinates). It grows from there (see
  *   OpenFromIcon). Desk waits for the reply before mapping it.
  *
- * And one for any process of the session's user:
+ * And these for any process of the session's user:
  * - AppProcess(s app id) → u pid: the process of a window with that (xdg_toplevel) app id, 0 if
  *   there's none or it's unknown (X11 apps, all behind xwayland-satellite). Shelf makes a desktop
  *   entry from its command line for apps without one (see Shelf's pinning).
+ * - PlayInterfaceSound(s name): plays the sound theme sound @p name (letters, digits and dashes,
+ *   e.g. "mail-sent", Cuarzo's theme first, see SoundSettings::SoundPath()) through the alert
+ *   output, if the user didn't turn interface sounds off. Each name at most a few times a second.
  *
  * Crystals emits, on /org/cuarzo/Crystals (interface org.cuarzo.Crystals):
  * - AppAttention(s app id): the app's dock icon bounces (see Attention). The dock isn't shown for it.

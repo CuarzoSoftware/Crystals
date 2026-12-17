@@ -2,6 +2,7 @@
 #include <Core/Log.h>
 #include <Core/CZEventSource.h>
 #include <Effects/Zoom.h>
+#include <Effects/SurfaceBlurManager.h>
 #include <sys/inotify.h>
 #include <cstdlib>
 #include <filesystem>
@@ -16,6 +17,7 @@ struct Settings
 {
     bool scrollZoom { false };
     AccessibilitySettings::Modifier zoomModifier { AccessibilitySettings::Modifier::Super };
+    bool reduceTransparency { false };
 };
 
 struct State
@@ -65,6 +67,8 @@ static Settings Load() noexcept
 
         if (key == "ScrollZoom")
             st.scrollZoom = value == "true" || value == "1";
+        else if (key == "ReduceTransparency")
+            st.reduceTransparency = value == "true" || value == "1";
         else if (key == "ZoomModifier")
         {
             if (value == "Alt")
@@ -86,6 +90,7 @@ void AccessibilitySettings::Init() noexcept
 
     s = std::make_unique<State>();
     s->settings = Load();
+    SurfaceBlurManager::ApplyAvailability();
 
     // Changes: the file is renamed into place (see System Settings), watch the directory
     const auto dir { ConfigDir() };
@@ -121,7 +126,11 @@ void AccessibilitySettings::Init() noexcept
         if (!changed)
             return;
 
+        const bool reduceTransparency { s->settings.reduceTransparency };
         s->settings = Load();
+
+        if (reduceTransparency != s->settings.reduceTransparency)
+            SurfaceBlurManager::ApplyAvailability();
 
         // Turned off: the zoomed screens go back to normal
         if (!s->settings.scrollZoom)
@@ -132,6 +141,11 @@ void AccessibilitySettings::Init() noexcept
 void AccessibilitySettings::Clear() noexcept
 {
     s.reset();
+}
+
+bool AccessibilitySettings::ReduceTransparency() noexcept
+{
+    return s && s->settings.reduceTransparency;
 }
 
 bool AccessibilitySettings::ScrollZoom() noexcept

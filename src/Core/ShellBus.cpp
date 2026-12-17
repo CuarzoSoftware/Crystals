@@ -6,6 +6,9 @@
 #include <Core/Crystals.h>
 #include <Core/Client.h>
 #include <Core/Log.h>
+#include <Core/SoundSettings.h>
+#include <algorithm>
+#include <chrono>
 #include <Effects/OpenFromIcon.h>
 #include <Louvre/Roles/LToplevelRole.h>
 #include <Louvre/Roles/LSurface.h>
@@ -88,11 +91,48 @@ static int AppProcessMethod(sd_bus_message *m, void *, sd_bus_error *error)
     return sd_bus_reply_method_return(m, "u", pid);
 }
 
+static int PlayInterfaceSoundMethod(sd_bus_message *m, void *, sd_bus_error *error)
+{
+    const char *name {};
+
+    if (const int r { sd_bus_message_read(m, "s", &name) }; r < 0)
+        return r;
+
+    // A sound theme name only (e.g. "mail-sent"), never a path
+    const std::string sound { name ? name : "" };
+
+    if (sound.empty() || sound.size() > 64 ||
+        !std::all_of(sound.begin(), sound.end(), [](char c){ return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; }))
+        return sd_bus_error_set(error, SD_BUS_ERROR_INVALID_ARGS, "Not a sound name");
+
+    // Only the user's own processes (the session bus is theirs, but just in case)
+    sd_bus_creds *creds { nullptr };
+    uid_t uid { 0 };
+    const bool ok { sd_bus_query_sender_creds(m, SD_BUS_CREDS_EUID, &creds) >= 0 && sd_bus_creds_get_euid(creds, &uid) >= 0 };
+    sd_bus_creds_unref(creds);
+
+    if (!ok || uid != geteuid())
+        return sd_bus_error_set(error, SD_BUS_ERROR_ACCESS_DENIED, "Not the session's user");
+
+    // The same one at most a few times per second (e.g. many items dropped at once)
+    static std::unordered_map<std::string, std::chrono::steady_clock::time_point> last;
+    const auto now { std::chrono::steady_clock::now() };
+
+    if (auto it { last.find(sound) }; it == last.end() || now - it->second > std::chrono::milliseconds(150))
+    {
+        last[sound] = now;
+        SoundSettings::PlayInterfaceSound(sound);
+    }
+
+    return sd_bus_reply_method_return(m, "");
+}
+
 static const sd_bus_vtable CrystalsVTable[]
 {
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("OpenFromIcon", "siiii", "", OpenFromIconMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("AppProcess", "s", "u", AppProcessMethod, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("PlayInterfaceSound", "s", "", PlayInterfaceSoundMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END
 };
 

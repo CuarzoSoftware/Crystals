@@ -28,7 +28,8 @@ struct SoundSettings
     /// The current settings (defaults if never saved). Thread safe.
     static SoundSettings Load() noexcept;
 
-    /// The file of a sound theme name (or @p name if it's a path), empty if not found.
+    /// The file of a sound theme name (or @p name if it's a path), empty if not found: Cuarzo's
+    /// sound theme (`sounds/cuarzo/stereo` in the XDG data folders) first, then freedesktop's.
     static std::string SoundPath(const std::string &name) noexcept;
 
     /// Plays @p path through @p device (empty: the default output) at @p volume (0..1). Thread safe.

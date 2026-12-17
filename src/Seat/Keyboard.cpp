@@ -86,21 +86,14 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
         }
     }
 
-    // Ctrl+Q (Louvre's default: the focused surface's client is disconnected): never the desktop
-    // shell (Desk, the top bar, the dock, notifications, Launchpad), which would be left without
-    // its surfaces. The key still reaches it.
-    if (!e.isPressed && focus() && (isKeyCodePressed(KEY_LEFTCTRL)) &&
+    // Ctrl+Q: Louvre's default disconnects the focused surface's client, so apps were killed with
+    // their unsaved work. It's the app's to handle (it quits, asking to save first, like on macOS;
+    // the desktop shell ignores it), so it only gets the key
+    if (!e.isPressed && focus() && (isKeyCodePressed(KEY_LEFTCTRL) || isKeyCodePressed(KEY_RIGHTCTRL)) &&
         (keySymbol(e.code) == XKB_KEY_q || keySymbol(e.code) == XKB_KEY_Q))
     {
-        const LClient *client { focus()->client() };
-
-        for (LSurface *surface : compositor()->surfaces())
-            if (surface->client() == client && (Crystals::IsDesk(surface) || Crystals::IsShell(surface) ||
-                Crystals::IsNotifications(surface) || Crystals::IsLaunchpad(surface)))
-            {
-                sendKeyEvent(e);
-                return;
-            }
+        sendKeyEvent(e);
+        return;
     }
 
     LKeyboard::keyEvent(e);

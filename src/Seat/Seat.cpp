@@ -40,16 +40,24 @@ Seat::Seat(const void *params) noexcept : LSeat(params)
         LOutput *output { m_activateOutput };
         m_activateOutput = nullptr;
 
-        // Another window took over meanwhile, or the output is gone
-        if (activeToplevel() || std::find(compositor()->outputs().begin(), compositor()->outputs().end(), output) == compositor()->outputs().end())
+        // Another window took over meanwhile (its menus were announced then)
+        if (activeToplevel())
             return;
 
-        Workspaces::ActivateTopmost(output);
+        // Unless the output is gone
+        if (std::find(compositor()->outputs().begin(), compositor()->outputs().end(), output) != compositor()->outputs().end())
+            Workspaces::ActivateTopmost(output);
+
+        // The window picked (see Crystals::setActivating()), or the desktop's menus if there's none.
+        // Not before: the bar would show the desktop's menus until the next window is activated.
+        GetCompositor()->updateActiveHeavenClient();
     });
 }
 
 void Seat::activeToplevelChanged(LToplevelRole *prev) noexcept
 {
+    GetCompositor()->setActivating(nullptr); // It took over, or another one is picked below
+
     if (prev)
         prev->surface()->backgroundBlur()->configureState(LBackgroundBlur::Disabled);
 
@@ -80,7 +88,9 @@ void Seat::activeToplevelChanged(LToplevelRole *prev) noexcept
         GetCompositor()->deactivateDesk(); // A window took over from the desktop
     }
 
-    GetCompositor()->updateActiveHeavenClient();
+    // The menus of the window taking over are announced once it's picked (see m_activateTimer)
+    if (activeToplevel() || !m_activateTimer.running())
+        GetCompositor()->updateActiveHeavenClient();
 }
 
 void Seat::configureLibinputDevice(libinput_device *dev) noexcept

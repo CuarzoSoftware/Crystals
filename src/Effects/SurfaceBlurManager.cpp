@@ -1,5 +1,8 @@
 #include <CZ/skia/core/SkRegion.h>
 #include <Effects/SurfaceBlurManager.h>
+#include <Core/AccessibilitySettings.h>
+#include <LCompositor.h>
+#include <LSurface.h>
 #include <Roles/Surface.h>
 #include <Louvre/Roles/LLayerRole.h>
 #include <LClient.h>
@@ -13,7 +16,21 @@ SurfaceBlurManager::SurfaceBlurManager(const void *params) noexcept : LBackgroun
 
 void SurfaceBlurManager::configureRequest()
 {
-    configureState(State::Enabled);
+    configureState(Available() ? State::Enabled : State::Disabled);
+}
+
+void SurfaceBlurManager::ApplyAvailability() noexcept
+{
+    const bool available { !AccessibilitySettings::ReduceTransparency() };
+    SetAvailable(available);
+
+    // Crystals' own too (Exposé's bar, the volume HUD, the screenshot UI...): their tint, opaque
+    AKBackgroundBlurEffect::SetReduceTransparency(!available);
+
+    // The windows already open too (lvr_background_blur's clients draw without vibrancy then)
+    for (LSurface *surface : compositor()->surfaces())
+        if (auto *blur { surface->backgroundBlur() }; blur && blur->supported())
+            blur->configureState(available ? State::Enabled : State::Disabled);
 }
 
 void SurfaceBlurManager::propsChanged(CZBitset<PropChanges> changes, const Props &)

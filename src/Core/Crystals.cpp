@@ -70,10 +70,12 @@ void Crystals::initialized() noexcept
     auto core { CZCore::Get() };
     core->setAnimationInterval(0);
 
-    // Kay's theme assets (SSD) through the AssetBroker, but drawn here: the compositor never waits
-    // for another process (requests to the service are synchronous, and would run with the
-    // compositor locked). Before Kay uses it, which would create it in ABMode::Auto.
-    assetBroker = ABCore::GetOrMake(ABMode::Local);
+    // Kay's theme assets (window shadows, corners and buttons of SSD windows) through the
+    // AssetBroker: the same images apps use. Requests to the service are synchronous, but only made
+    // for assets not loaded yet (a few per scale, see SSD::WarmUp()); drawn here if it doesn't answer.
+    // Whether this session shares them (Settings tells when logging out is needed to apply a change)
+    ABCore::RecordSessionEnabled();
+    assetBroker = ABCore::GetOrMake(ABMode::Auto);
 
     MainQueue::Init();
     app = AKApp::GetOrMake();
@@ -293,7 +295,14 @@ void Crystals::updateActiveHeavenClient() noexcept
     // may still be pending). A dialog shown for another app (e.g. Desk's file chooser) shows its
     // own menus (named after that app by its process), but not its pid: the bar's Force Quit would
     // kill the process showing it instead of the app (see appClient()).
-    if (auto *toplevel { seat()->activeToplevel() }; toplevel && !m_deskActive)
+    LToplevelRole *toplevel { seat()->activeToplevel() };
+
+    // None yet: the one picked to take over from a closed one, if it's still on its way
+    if (!toplevel && m_activating && m_activating->surface() && m_activating->surface()->mapped() &&
+        m_activating->pendingConfiguration().windowState.has(CZWinActivated))
+        toplevel = m_activating;
+
+    if (toplevel && !m_deskActive)
     {
         auto *own { static_cast<Client*>(toplevel->client()) };
         const std::string owner { toplevel->appId().empty() ? std::string {} : ShellBus::NameOwner(toplevel->appId()) };
@@ -377,6 +386,14 @@ void Crystals::clientDestroyed(Client *client) noexcept
 
     m_windowlessApp = nullptr;
     updateActiveHeavenClient();
+}
+
+void Crystals::setActivating(LToplevelRole *toplevel) noexcept
+{
+    m_activating.reset(toplevel);
+
+    if (toplevel && !seat()->activeToplevel())
+        updateActiveHeavenClient();
 }
 
 void Crystals::activateDesk() noexcept

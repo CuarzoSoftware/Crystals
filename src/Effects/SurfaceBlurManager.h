@@ -10,6 +10,11 @@ class SurfaceBlurManager final : public LBackgroundBlur
 public:
     SurfaceBlurManager(const void *params) noexcept;
     void configureRequest() override;
+
+    /// Blur is available unless AccessibilitySettings::ReduceTransparency(): advertised to clients
+    /// (SetAvailable()) and configured on every surface, the open ones too. Crystals' own blur
+    /// effects draw their tint opaque meanwhile (AKBackgroundBlurEffect::SetReduceTransparency()).
+    static void ApplyAvailability() noexcept;
     void propsChanged(CZBitset<PropChanges> changes, const Props &prevProps) override;
 
     AKBackgroundBlurEffect fx {};

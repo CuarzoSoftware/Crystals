@@ -643,6 +643,10 @@ void Workspaces::activateCurrent(ToplevelRole *preferred) noexcept
     if (!target->isActivated() || !target->pendingConfiguration().windowState.has(CZWinActivated))
         target->configureState(target->pendingConfiguration().windowState | CZWinActivated);
 
+    // Its menus right away if no window is active (e.g. the active one closed), see setActivating()
+    if (!seat()->activeToplevel())
+        GetCompositor()->setActivating(target);
+
     // Its menus, not the desktop's
     if (GetCompositor()->deskActive())
     {

@@ -466,6 +466,12 @@ void Output::handleSurfaceCallbacks() noexcept
             Expose::HidesSurface(surface) || ShowDesktop::HidesSurface(surface) || (SessionLockManager::IsLocked() && !SessionLockManager::IsLockClientSurface(surface)))
             continue;
 
+        // Not mapped (e.g. a window waiting for its first buffer, or shown again): it stays on the
+        // output its first configure gave it (see ToplevelRole::configureRequest()), so its first
+        // buffer has that output's scale. Its view may still intersect where it was before.
+        if (!surface->mapped())
+            continue;
+
         bool outputFound;
 
         for (LOutput *output : compositor()->outputs())

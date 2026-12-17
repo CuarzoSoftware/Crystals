@@ -80,7 +80,41 @@ std::string SoundSettings::SoundPath(const std::string &name) noexcept
     if (name.empty())
         return {};
 
-    const std::string path { name[0] == '/' ? name : std::string(SoundThemeDir) + name + ".oga" };
+    if (name[0] == '/')
+        return access(name.c_str(), R_OK) == 0 ? name : std::string();
+
+    // Cuarzo's sound theme first (in the XDG data folders: $XDG_DATA_HOME, then $XDG_DATA_DIRS),
+    // then freedesktop's (which it inherits)
+    std::vector<std::string> dataDirs;
+
+    if (const char *home { getenv("XDG_DATA_HOME") }; home && home[0] == '/')
+        dataDirs.emplace_back(home);
+    else if (const char *h { getenv("HOME") }; h && h[0] == '/')
+        dataDirs.emplace_back(std::string(h) + "/.local/share");
+
+    const char *dirs { getenv("XDG_DATA_DIRS") };
+    std::string list { dirs && dirs[0] ? dirs : "/usr/local/share:/usr/share" };
+    size_t start { 0 };
+
+    while (start <= list.size())
+    {
+        const size_t end { std::min(list.find(':', start), list.size()) };
+
+        if (end > start && list[start] == '/')
+            dataDirs.emplace_back(list.substr(start, end - start));
+
+        start = end + 1;
+    }
+
+    for (const auto &dir : dataDirs)
+    {
+        const std::string path { dir + "/sounds/cuarzo/stereo/" + name + ".oga" };
+
+        if (access(path.c_str(), R_OK) == 0)
+            return path;
+    }
+
+    const std::string path { std::string(SoundThemeDir) + name + ".oga" };
     return access(path.c_str(), R_OK) == 0 ? path : std::string();
 }
 

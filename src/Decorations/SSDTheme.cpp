@@ -42,7 +42,7 @@ const Shadow &ShadowAsset(Int32 scale, bool active, bool dark) noexcept
     // The smallest frame whose middle row and column can be stretched: everything else is
     const SkISize frame { style.minSize() };
     shadow.center = SkIRect::MakeXYWH(m.fLeft + frame.width() / 2, m.fTop + frame.height() / 2, 1, 1);
-    shadow.image = AKTheme::MakeWindowShadow(scale, frame, style);
+    shadow.image = theme()->windowShadow(scale, frame, style); // Shared with apps (AssetBroker)
     return shadow;
 }
 
@@ -54,7 +54,7 @@ std::shared_ptr<RImage> CornerMask(Int32 scale, bool left) noexcept
     if (auto it { s_corners.find(key) }; it != s_corners.end())
         return it->second;
 
-    auto image { AKTheme::MakeWindowCornerMask(scale, BorderRadius, left, false) };
+    auto image { theme()->windowCornerMask(scale, BorderRadius, left, false) }; // Shared with apps
 
     if (image)
         s_corners[key] = image;

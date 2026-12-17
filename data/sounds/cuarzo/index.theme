@@ -1,0 +1,8 @@
+[Sound Theme]
+Name=Cuarzo
+Comment=Cuarzo interface sounds
+Inherits=freedesktop
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo

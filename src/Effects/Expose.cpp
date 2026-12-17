@@ -49,6 +49,16 @@ void Expose::Clear() noexcept
 }
 
 Expose::Expose() noexcept :
+    m_addAnim(AddMs,
+        [this](CZAnimation *a){ addStep(a->value()); },
+        [this](CZAnimation*)
+        {
+            // It got there: the bar is rebuilt with it (next frame, see ProcessPending())
+            addStep(1.0);
+            m_addScreen = nullptr;
+            m_rebuildPending = true;
+            repaint();
+        }),
     m_spring(0.0, 0.0, 0.0, SpringStiffness, Workspaces::SpringDamping,
         [this](CZAnimation *a)
         {
@@ -63,16 +73,6 @@ Expose::Expose() noexcept :
             // Closed: the windows are shown again
             if (!m_open && !m_swiping && m_progress <= 0.001 && !m_zoomThumb)
                 deactivate();
-        }),
-    m_addAnim(AddMs,
-        [this](CZAnimation *a){ addStep(a->value()); },
-        [this](CZAnimation*)
-        {
-            // It got there: the bar is rebuilt with it (next frame, see ProcessPending())
-            addStep(1.0);
-            m_addScreen = nullptr;
-            m_rebuildPending = true;
-            repaint();
         }),
     m_zoom(0.0, 1.0, 0.0, SpringStiffness, Workspaces::SpringDamping,
         [this](CZAnimation *a){ zoomStep(a->value()); },

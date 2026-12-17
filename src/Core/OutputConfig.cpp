@@ -252,7 +252,7 @@ struct Plan
 {
     LOutput *output;
     bool enabled { true };
-    std::shared_ptr<LOutputMode> mode;
+    std::shared_ptr<LOutputMode> mode {};
     SkIPoint pos {};
     CZTransform transform { CZTransform::Normal };
     Float32 scale { 1.f };

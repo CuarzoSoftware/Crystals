@@ -1,11 +1,11 @@
 #include <CZ/skia/core/SkRegion.h>
 #include <Effects/SurfaceBlurManager.h>
 #include <Core/AccessibilitySettings.h>
-#include <LCompositor.h>
-#include <LSurface.h>
+#include <CZ/Louvre/LCompositor.h>
+#include <CZ/Louvre/Roles/LSurface.h>
 #include <Roles/Surface.h>
 #include <Louvre/Roles/LLayerRole.h>
-#include <LClient.h>
+#include <CZ/Louvre/LClient.h>
 #include <CZ/skia/core/SkRRect.h>
 #include <CZ/skia/pathops/SkPathOps.h>
 

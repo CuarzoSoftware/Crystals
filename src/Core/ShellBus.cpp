@@ -14,7 +14,7 @@
 #include <Louvre/Roles/LSurface.h>
 #include <Louvre/Cursor/LCursor.h>
 #include <Louvre/Seat/LOutput.h>
-#include <LLauncher.h>
+#include <CZ/Louvre/LLauncher.h>
 #include <unistd.h>
 #include <Core/CZBus.h>
 #include <systemd/sd-bus.h>

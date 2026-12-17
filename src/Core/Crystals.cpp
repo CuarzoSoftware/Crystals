@@ -55,7 +55,7 @@
 #include <Capture/FloatingThumbnail.h>
 #include <Capture/ScreenRecorder.h>
 
-#include <RResourceTracker.h>
+#include <CZ/Ream/RResourceTracker.h>
 
 Crystals::Crystals() noexcept
 {

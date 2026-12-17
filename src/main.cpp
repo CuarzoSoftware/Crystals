@@ -1,5 +1,5 @@
 #include <Core/Crystals.h>
-#include <LLauncher.h>
+#include <CZ/Louvre/LLauncher.h>
 #include <Core/GraphicsSettings.h>
 #include <Core/ShellServices.h>
 #include <CZ/Core/Utils/CZThread.h>

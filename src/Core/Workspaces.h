@@ -302,6 +302,9 @@ public:
     /// Where workspace @p index is drawn now: the output's rect, moved by slideX().
     SkIRect workspaceRect(size_t index) const noexcept;
 
+    /// Puts what's behind each workspace where it's drawn now: also when its output moves or resizes.
+    void placeBackdrops() noexcept;
+
     /// The shown position (m_current once settled, fractional while sliding).
     Float64 pos() const noexcept { return m_pos; }
 

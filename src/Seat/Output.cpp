@@ -379,6 +379,10 @@ void Output::updateLayers() noexcept
         res->layers[i].layout().setWidth(rect().width());
         res->layers[i].layout().setHeight(rect().height());
     }
+
+    // Else a fullscreen workspace's black one stays where this output was, over another one's desktop
+    if (workspaces)
+        workspaces->placeBackdrops();
 }
 
 void Output::syncVSync() noexcept

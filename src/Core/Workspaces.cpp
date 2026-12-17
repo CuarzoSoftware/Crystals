@@ -651,7 +651,7 @@ void Workspaces::activateCurrent(ToplevelRole *preferred) noexcept
     }
 }
 
-void Workspaces::onPosChanged() noexcept
+void Workspaces::placeBackdrops() noexcept
 {
     const SkIRect &r { m_output.rect() };
 
@@ -660,15 +660,23 @@ void Workspaces::onPosChanged() noexcept
         if (!m_spaces[i]->backdrop)
             continue;
 
-        auto &backdrop { *m_spaces[i]->backdrop };
-        backdrop.layout().setPosition(YGEdgeLeft, r.x() + slideX(i));
-        backdrop.layout().setPosition(YGEdgeTop, r.y());
-        backdrop.layout().setWidth(r.width());
-        backdrop.layout().setHeight(r.height());
-        backdrop.setVisible(std::abs(Float64(i) - m_pos) < 0.999 &&
-                            (!s_renderingOutput || s_renderingOutput == &m_output || !moving()) &&
-                            !(m_spaces[i]->deskImage && (i == deskIndex() || !m_spaces[i]->deskImage->image())));
+        auto &layout { m_spaces[i]->backdrop->layout() };
+        layout.setPosition(YGEdgeLeft, r.x() + slideX(i));
+        layout.setPosition(YGEdgeTop, r.y());
+        layout.setWidth(r.width());
+        layout.setHeight(r.height());
     }
+}
+
+void Workspaces::onPosChanged() noexcept
+{
+    placeBackdrops();
+
+    for (size_t i = 0; i < m_spaces.size(); i++)
+        if (m_spaces[i]->backdrop)
+            m_spaces[i]->backdrop->setVisible(std::abs(Float64(i) - m_pos) < 0.999 &&
+                (!s_renderingOutput || s_renderingOutput == &m_output || !moving()) &&
+                !(m_spaces[i]->deskImage && (i == deskIndex() || !m_spaces[i]->deskImage->image())));
 
     // The last desktop shown
     if (isDesktop(m_current) && !moving())

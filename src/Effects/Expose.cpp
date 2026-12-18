@@ -15,6 +15,7 @@
 #include <Louvre/Seat/LKeyboard.h>
 #include <Louvre/Cursor/LCursor.h>
 #include <Louvre/Roles/LLayerRole.h>
+#include <Louvre/Roles/LBackgroundBlur.h>
 #include <Louvre/Roles/LPopupRole.h>
 #include <Core/CZTimer.h>
 #include <Core/CZEase.h>
@@ -272,7 +273,24 @@ void Expose::snapshot(Window &w) noexcept
     UpdateRects(w);
 
     const Int32 scale { std::max(1, Int32(std::ceil(w.output->scale()))) };
-    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, nullptr, w.cache.get(), w.full ? 1.f : ThumbDetail) };
+
+    // Its blur wasn't shown when Exposé opened (only the active window's is, e.g. this one was
+    // just chosen): its effect last drew another place, size or region, if ever, and isn't drawn
+    // until Exposé is gone. What will be behind it where it is instead (generated once per size).
+    const Snapshot::Blur *backdrop { nullptr };
+    auto *surface { w.toplevel->surface() };
+    auto *blur { surface->backgroundBlur() };
+
+    if (blur && blur->visible() && !m_liveBlurs.contains(surface))
+    {
+        if (!w.backdrop.image || w.backdrop.area.size() != surface->size())
+            w.backdrop = Snapshot::Backdrop(*w.toplevel.get(), w.output, scale);
+
+        if (w.backdrop.image)
+            backdrop = &w.backdrop;
+    }
+
+    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, backdrop, w.cache.get(), w.full ? 1.f : ThumbDetail) };
 
     if (!image)
         return;
@@ -1047,6 +1065,12 @@ void Expose::activate() noexcept
     // The windows moved aside: back where they are right away (laid out from there)
     ShowDesktop::Reset();
 
+    m_liveBlurs.clear();
+
+    for (LSurface *s : compositor()->surfaces())
+        if (s->toplevel() && s->mapped() && s->backgroundBlur() && s->backgroundBlur()->visible())
+            m_liveBlurs.insert(s);
+
     m_active = true;
     m_heartbeat.start(HeartbeatMs);
     notify(true);
@@ -1074,6 +1098,7 @@ void Expose::deactivate() noexcept
         return;
 
     m_active = false; // The heartbeat stops by itself (this may be a rendering thread)
+    m_liveBlurs.clear();
     m_leavingForNew = false;
     m_leaveDelay = 0;
 

@@ -8,6 +8,7 @@
 #include <Core/CZLinearAnimation.h>
 #include <list>
 #include <unordered_map>
+#include <unordered_set>
 #include <Core/Events/CZKeyboardKeyEvent.h>
 #include <Core/Events/CZPointerButtonEvent.h>
 #include <AK/Nodes/AKContainer.h>
@@ -226,6 +227,7 @@ private:
         SkRect geometry {};       // The window itself within `from` (relative): without client-drawn shadows
         SkRect opaque {};         // Where its snapshot is opaque (see Snapshot::OpaqueRect())
         std::unique_ptr<Snapshot::Cache> cache { std::make_unique<Snapshot::Cache>() }; // Its snapshot, kept between frames (and rebuilds)
+        Snapshot::Blur backdrop;  // Drawn under it if its blur wasn't live when Exposé opened (see snapshot())
         AKImage node;             // Moving to its slot
         AKImage thumb;            // In its workspace's thumbnail
     };
@@ -389,6 +391,10 @@ private:
     /// Everything of it below the windows shown as usual (until built again): see LeaveForNew().
     void lowerBelowWindows() noexcept;
     bool m_leavingForNew { false }; // Until deactivated
+    // The windows whose blur was shown when Exposé opened: what their blur effect last drew is
+    // still what's behind them (see snapshot())
+    std::unordered_set<const LSurface*> m_liveBlurs;
+
     Int32 m_leaveDelay { 0 }; // Frames left until it starts closing (see NewWindowDelay)
     std::vector<std::unique_ptr<Screen>> m_screens;
     bool m_active { false };

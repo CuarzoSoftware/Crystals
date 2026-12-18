@@ -113,9 +113,9 @@ static Target CurrentTarget(const LSurface *focus) noexcept
     return t;
 }
 
-bool Pointer::held(bool pressing) const noexcept
+bool Pointer::held() const noexcept
 {
-    return pressedButtons.size() > (pressing ? 1 : 0) || draggingSurface() || PointerSessionsActive() || seat()->dnd()->dragging() ||
+    return !pressedButtons.empty() || draggingSurface() || PointerSessionsActive() || seat()->dnd()->dragging() ||
            (focus() && focus()->pointerConstraintEnabled());
 }
 
@@ -166,15 +166,15 @@ void Pointer::scheduleRefresh() noexcept
     });
 }
 
-void Pointer::refresh(bool pressing) noexcept
+void Pointer::refresh() noexcept
 {
-    if (CaptureUI::Active() || held(pressing))
+    if (CaptureUI::Active() || held())
         return;
 
     // Exposé has its own hover, updated once its windows stop moving
     if (Expose::Active() && !SessionLockManager::IsLocked())
     {
-        if (!pressing && CZCore::Get()->hasRunningAnimations())
+        if (CZCore::Get()->hasRunningAnimations())
             return;
     }
     else if (!targetChanged())
@@ -377,12 +377,15 @@ void Pointer::setCursorRequest(std::shared_ptr<LCursorSource> source) noexcept
 
 void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
 {
-    // Pressed: by what's under the cursor now, not when it last moved (e.g. a window that just
-    // opened there). Released: what's under it gets the pointer, if something else held it.
-    if (e.pressed)
-        refresh(true);
-    else
-        scheduleRefresh();
+    // What's under the cursor is checked again once a release was handled (sent to the clients),
+    // never on a press: a press may hide what it pressed (a menu, a window), and its release goes
+    // where the press went, not to what's behind it.
+    struct RefreshAfterRelease
+    {
+        Pointer *pointer;
+        bool released;
+        ~RefreshAfterRelease() { if (released) pointer->scheduleRefresh(); }
+    } refreshAfter { this, !e.pressed };
 
     if (SessionLockManager::IsLocked())
     {
@@ -425,6 +428,11 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
     // Decorations take their events (activating, moving, resizing the window, its buttons), the
     // surface behind them (or the client) never gets them. Not while a client holds the pointer.
     if (!seat()->dnd()->dragging() && !draggingSurface() && SSD::PointerButton(SSD::HitAt(cursor()->pos()), e))
+        return;
+
+    // The release of a press whose surface went away (e.g. a menu that closed on the press): no one
+    // gets it. Louvre would give it, and the keyboard focus, to whatever is behind.
+    if (!e.pressed && !focus() && !seat()->dnd()->dragging())
         return;
 
     LPointer::pointerButtonEvent(e);

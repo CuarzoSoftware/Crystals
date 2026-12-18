@@ -91,6 +91,9 @@ private:
 
     void configureAvailableBounds() noexcept;
 
+    /// Before its first buffer: on the output it will be placed on, and only there (see configureRequest()).
+    void enterTargetOutput() noexcept;
+
     /**
      * Shortly after appearing, some clients size themselves for the whole available area and only
      * then switch to server-side decorations, so the title bar pushes their content past the

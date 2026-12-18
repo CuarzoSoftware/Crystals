@@ -49,12 +49,11 @@ private:
      * @brief Moves the pointer by nothing if what's under it isn't what it was, so that it gets the
      *        focus, the hover looks and the cursor without waiting for a real movement.
      *
-     * Not while something holds the pointer (a button, a drag, moving or resizing a window).
-     *
-     * @param pressing A button is being pressed (it already counts as pressed).
+     * Not while something holds the pointer (a button, a drag, moving or resizing a window), nor
+     * on a press: only once the release was sent (see pointerButtonEvent()).
      */
-    void refresh(bool pressing = false) noexcept;
-    bool held(bool pressing) const noexcept;
+    void refresh() noexcept;
+    bool held() const noexcept;
     bool targetChanged() noexcept;
 
     bool m_refreshScheduled { false };

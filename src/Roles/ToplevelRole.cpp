@@ -1,4 +1,6 @@
 #include <Core/SessionLock.h>
+#include <CZ/Core/CZTimer.h>
+#include <CZ/Core/CZWeak.h>
 #include <Roles/ToplevelRole.h>
 #include <Core/Attention.h>
 #include <Roles/Surface.h>
@@ -102,30 +104,45 @@ void ToplevelRole::configureMaximizedSize() noexcept
     configureSize(size);
 }
 
+void ToplevelRole::enterTargetOutput() noexcept
+{
+    LOutput *target { exclusiveOutput() ? exclusiveOutput() : cursor()->output() };
+
+    if (!target)
+        return;
+
+    // Not still on another one (e.g. where it was before being unmapped), or it would draw at the
+    // largest of their scales and again once mapped. Left first: the preferred scale sent is then
+    // the target's alone.
+    const std::vector<LOutput*> outputs { surface()->outputs().begin(), surface()->outputs().end() };
+
+    for (LOutput *o : outputs)
+        if (o != target)
+            surface()->sendOutputLeaveEvent(o);
+
+    surface()->sendOutputEnterEvent(target);
+}
+
 void ToplevelRole::configureRequest()
 {
-    // The decoration mode first: the sizes below depend on it.
-    LToplevelRole::configureRequest();
+    // What LToplevelRole::configureRequest() sets, but without entering the cursor's output now:
+    // see enterTargetOutput(). The decoration mode, bounds and size are set below.
+    configureSize(0, 0);
+    configureState(pendingConfiguration().windowState | CZWinActivated);
+    configureCapabilities(WindowMenuCap | FullscreenCap | MaximizeCap | MinimizeCap);
 
     // Before its first buffer, it's only on the output it will be placed on (the cursor's, see
-    // placeMapped()): told now, with that output's scale, it draws its first frame at it. Not
-    // still on another one (e.g. where it was before being unmapped), or it would draw at the
-    // largest of their scales and again once mapped.
+    // placeMapped()), so that it draws its first frame at that output's scale. Told right after
+    // this first configure, not before it: Firefox (GTK3) learning a new scale before its first
+    // configure shrinks to its minimum size (500x200), and remembers that size.
     if (!surface()->mapped())
     {
-        LOutput *target { exclusiveOutput() ? exclusiveOutput() : cursor()->output() };
+        CZWeak<LSurface> surf { surface() };
 
-        if (target)
-        {
-            // Left first: the preferred scale sent is then the target's alone
-            const std::vector<LOutput*> outputs { surface()->outputs().begin(), surface()->outputs().end() };
-
-            for (LOutput *o : outputs)
-                if (o != target)
-                    surface()->sendOutputLeaveEvent(o);
-
-            surface()->sendOutputEnterEvent(target);
-        }
+        CZTimer::OneShot(0, [surf](CZTimer *) {
+            if (surf && surf->toplevel() && !surf->mapped())
+                static_cast<ToplevelRole*>(surf->toplevel())->enterTargetOutput();
+        });
     }
 
     // Landing in another workspace (e.g. the user is in a fullscreen window's): not activated, its

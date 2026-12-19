@@ -6,7 +6,7 @@
   </a>
 </p>
 
-> This project is part of the [Cuarzo Framework](https://github.com/CuarzoSoftware/Cuarzo). Follow the instructions there to build and install it.
+> This project is part of the [Cuarzo Framework](https://cuarzosoftware.github.io/CuarzoSoftware/). Follow the instructions there to build and install it.
 
 A macOS-like desktop for Linux. Crystals is the Wayland compositor of Cuarzo OS, built on [Louvre](https://github.com/CuarzoSoftware/Louvre). It brings the whole desktop together: it launches the shell (menu bar, dock and desktop) and draws windows with their decorations, shadows, blur and animations.
 

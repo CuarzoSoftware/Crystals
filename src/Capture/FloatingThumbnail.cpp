@@ -124,6 +124,16 @@ namespace
 
     std::unique_ptr<Thumbnail> s_thumb;
 
+    // The screens showing @p rect (global). Kay repaints those its nodes were on, but a new one is on
+    // none yet, and the slide's frames must be asked for: it'd only show with the next frame
+    // something else asks for (e.g. moving the pointer)
+    void Repaint(const SkIRect &rect) noexcept
+    {
+        for (auto *o : compositor()->outputs())
+            if (SkIRect::Intersects(o->rect(), rect.makeOutset(Margin + 40, Margin + 40)))
+                o->repaint();
+    }
+
     // Finished ones are destroyed later (never from their own callbacks)
     void Collect() noexcept
     {
@@ -235,6 +245,7 @@ namespace
         menu.hide();
         menu.setParent(nullptr);
         root.setParent(nullptr);
+        Repaint(home);
     }
 
     void Thumbnail::place() noexcept
@@ -274,6 +285,7 @@ namespace
     {
         root.layout().setPosition(YGEdgeLeft, home.x() + SkScalarRoundToInt(offsetX));
         root.layout().setPosition(YGEdgeTop, home.y() + SkScalarRoundToInt(offsetY));
+        Repaint(home);
     }
 
     void Thumbnail::dismiss() noexcept

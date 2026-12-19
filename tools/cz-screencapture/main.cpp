@@ -91,7 +91,7 @@ static void Error(const std::string &message) noexcept
 
     if (s_showErrors)
     {
-        const std::string cmd { "notify-send -a Screenshot 'Screenshot' \"$CZ_SC_ERROR\" >/dev/null 2>&1" };
+        const std::string cmd { "notify-send -a Screenshot -h string:desktop-entry:org.cuarzo.Screenshot 'Screenshot' \"$CZ_SC_ERROR\" >/dev/null 2>&1" };
         setenv("CZ_SC_ERROR", message.c_str(), 1);
         [[maybe_unused]] int r = system(cmd.c_str());
     }

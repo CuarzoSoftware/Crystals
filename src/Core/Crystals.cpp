@@ -49,6 +49,7 @@
 #include <Core/TrackpadSettings.h>
 #include <Core/MouseSettings.h>
 #include <Core/AccessibilitySettings.h>
+#include <Core/DisplaySettings.h>
 #include <Capture/MainQueue.h>
 #include <Capture/CaptureBus.h>
 #include <Capture/CaptureUI.h>
@@ -89,6 +90,7 @@ void Crystals::initialized() noexcept
     // Like LCompositor::initialized(), but the outputs as saved (see OutputConfig)
     loadCursorShapes();
     OutputConfig::InitializeOutputs();
+    DisplaySettings::Init(); // Oversampling (the outputs initialized later get it in Output::initializeGL())
     SoundSettings::PlayStartup();
     ShellBus::Init();
     CaptureBus::Init(); // Screenshots (cz-screencapture), on ShellBus' connection
@@ -423,6 +425,7 @@ void Crystals::uninitialized() noexcept
     TrackpadSettings::Clear();
     MouseSettings::Clear();
     AccessibilitySettings::Clear();
+    DisplaySettings::Clear();
     m_colorSchemeMonitor.reset();
     MinimizeAnimation::Clear();
     OpenFromIcon::Clear();

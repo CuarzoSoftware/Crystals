@@ -377,6 +377,11 @@ std::unique_ptr<CZTimer> SaveTimer;
 
 /* ------------------------------------------- Public ------------------------------------------ */
 
+std::string OutputConfig::DisplayId(LOutput *output) noexcept
+{
+    return Id(output);
+}
+
 fs::path OutputConfig::FilePath() noexcept
 {
     fs::path dir;

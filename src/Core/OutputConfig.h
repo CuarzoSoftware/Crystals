@@ -3,6 +3,7 @@
 
 #include <Core/Types.h>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 /**
@@ -46,6 +47,9 @@ public:
 
     /// Saves the current configuration now.
     static void Save() noexcept;
+
+    /// How @p output is named in the file: its make, model and serial number (else "Connector " and its connector's name).
+    static std::string DisplayId(LOutput *output) noexcept;
 };
 
 #endif // OUTPUTCONFIG_H

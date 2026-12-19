@@ -7,6 +7,7 @@
 #include <Ream/RSurface.h>
 #include <Ream/RPass.h>
 #include <Seat/Output.h>
+#include <Core/DisplaySettings.h>
 #include <Louvre/Seat/LSeat.h>
 #include <Seat/Pointer.h>
 #include <Roles/Surface.h>
@@ -54,6 +55,7 @@ void Output::initializeGL()
     blackout = std::make_unique<ResizeBlackout>(*this);
     initLayers();
     m_lastRect = rect();
+    DisplaySettings::Apply(this); // Oversampling
 
     // Enabled by an output configuration: black with the others until its desktop appears
     if (ResizeBlackout::GroupActive())

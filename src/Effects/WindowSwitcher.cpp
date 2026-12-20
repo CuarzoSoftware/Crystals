@@ -19,12 +19,19 @@ static constexpr Int32 IconSizes[] { 96, 64, 48 };
 static constexpr Int32 TileGap { 4 };
 static constexpr Int32 PadX { 14 }, PadTop { 14 }, PadBottom { 12 };
 static constexpr Int32 TitleGap { 8 }, TitleHeight { 18 };
+static constexpr Int32 TitleMarginX { 12 }; // On each side, within the strip's padding
 static constexpr Int32 Radius { 26 };
 static constexpr SkScalar TitleFontSize { 13.f };
-static constexpr size_t TitleMaxChars { 64 };
 static constexpr SkScalar MinimizedOpacity { 0.45f };
 static constexpr SkScalar ShadowRadius { 30.f };
-static constexpr Int32 ShadowOffsetY { 24 };
+static constexpr Int32 ShadowOffsetY { 8 };
+
+// Vibrancy: the backdrop blurred, saturated and under a translucent tint per color scheme (the
+// values of Marco's MBlurMaterial::Popover, the macOS material of panels like this one)
+static constexpr SkScalar BlurRadius { 24.f };
+static constexpr SkScalar BlurSaturation { 1.8f };
+static constexpr SkColor BlurTintLight { 0xB8EDEDED };
+static constexpr SkColor BlurTintDark { 0xB3242424 };
 static constexpr SkColor ShadowColor { 0x73000000 };
 
 // The dock's icons: its theme first (see Shelf's DOCK_ICON_THEME), then any
@@ -45,6 +52,20 @@ static bool Listed(LSurface *surface) noexcept
     return surface->mapped() || surface->toplevel()->isMinimized();
 }
 
+// The window a child window (dialog) belongs to, the one listed
+static ToplevelRole *Root(LToplevelRole *toplevel) noexcept
+{
+    if (!toplevel || !toplevel->surface())
+        return static_cast<ToplevelRole*>(toplevel);
+
+    LSurface *surface { toplevel->surface() };
+
+    while (surface->parent() && surface->parent()->toplevel())
+        surface = surface->parent();
+
+    return static_cast<ToplevelRole*>(surface->toplevel());
+}
+
 WindowSwitcher::Tile::Tile(AKNode *parent) noexcept :
     back(CZAdaptiveColor(0), CZBorderRadius(0), parent)
 {
@@ -57,8 +78,7 @@ WindowSwitcher::Tile::Tile(AKNode *parent) noexcept :
 WindowSwitcher::WindowSwitcher() noexcept :
     AKContainer(YGFlexDirectionColumn, false),
     m_blur(this),
-    m_shadow(ShadowRadius, SkIPoint::Make(0, ShadowOffsetY), ShadowColor, false, this),
-    m_border(CZAdaptiveColor(0x00000000), CZBorderRadius(Radius), this)
+    m_shadow(ShadowRadius, SkIPoint::Make(0, ShadowOffsetY), ShadowColor, false, this)
 {
     // Clicks are taken from the pointer (see PointerButton()), not by the nodes.
     setPassive();
@@ -77,6 +97,10 @@ WindowSwitcher::WindowSwitcher() noexcept :
     m_row.layout().setGap(YGGutterColumn, TileGap);
 
     m_shadow.setBorderRadius(CZBorderRadius(Radius));
+    m_blur.setBlurRadius(BlurRadius);
+    m_blur.setMaterial(CZColorScheme::Light, { BlurSaturation, SkColor4f::FromColor(BlurTintLight) });
+    m_blur.setMaterial(CZColorScheme::Dark,  { BlurSaturation, SkColor4f::FromColor(BlurTintDark) });
+    m_border.setBorderRadius(CZBorderRadius(Radius));
     m_border.setPassive();
     m_border.setStrokeWidth(1);
     m_border.layout().setPositionType(YGPositionTypeAbsolute);
@@ -86,6 +110,12 @@ WindowSwitcher::WindowSwitcher() noexcept :
     m_titleBox.layout().setHeight(TitleHeight);
     m_titleBox.layout().setAlignItems(YGAlignCenter);
     m_titleBox.layout().setJustifyContent(YGJustifyCenter);
+    m_titleBox.layout().setPadding(YGEdgeLeft, TitleMarginX);
+    m_titleBox.layout().setPadding(YGEdgeRight, TitleMarginX);
+
+    // A long title ends with an ellipsis within the margins
+    m_title.setTruncates(true);
+    m_title.layout().setFlexShrink(1.f);
 
     m_title.setFontSize(TitleFontSize);
     m_title.setFontStyle(SkFontStyle(SkFontStyle::kMedium_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant));
@@ -112,6 +142,8 @@ void WindowSwitcher::Cancel() noexcept
 
 void WindowSwitcher::Activated(ToplevelRole *toplevel) noexcept
 {
+    // A dialog: its parent is the one used
+    toplevel = Root(toplevel);
     std::erase_if(s_recent, [toplevel](const auto &w){ return !w.get() || w.get() == toplevel; });
 
     if (toplevel)
@@ -148,7 +180,7 @@ bool WindowSwitcher::begin(Int32 step) noexcept
     // From the active window (the first one, being the last activated): without one (e.g. the
     // desktop is the active "app") the first step lands on the most recent window itself
     const Int64 count { Int64(m_windows.size()) };
-    const Int64 from { seat()->activeToplevel() == m_windows.front().get() ? 0 : -(step > 0 ? 1 : 0) };
+    const Int64 from { Root(seat()->activeToplevel()) == m_windows.front().get() ? 0 : -(step > 0 ? 1 : 0) };
     m_selected = size_t((((from + step) % count) + count) % count);
     m_active = true;
     m_showTimer.start(ShowDelayMs);
@@ -305,22 +337,6 @@ void WindowSwitcher::updateSelection() noexcept
     if (m_selected < m_windows.size() && m_windows[m_selected].get())
         title = m_windows[m_selected]->title().empty() ? m_windows[m_selected]->appId() : m_windows[m_selected]->title();
 
-    // Shortened to a line (whole UTF-8 characters)
-    size_t chars { 0 }, bytes { 0 };
-
-    while (bytes < title.size() && chars < TitleMaxChars)
-    {
-        bytes++;
-
-        while (bytes < title.size() && (static_cast<unsigned char>(title[bytes]) & 0xC0) == 0x80)
-            bytes++;
-
-        chars++;
-    }
-
-    if (bytes < title.size())
-        title = title.substr(0, bytes) + "…";
-
     m_title.setText(title);
 }
 
@@ -349,6 +365,16 @@ bool WindowSwitcher::KeyEvent(const CZKeyboardKeyEvent &e) noexcept
     const bool isShift { e.code == KEY_LEFTSHIFT || e.code == KEY_RIGHTSHIFT };
     const bool shift { keyboard->isKeyCodePressed(KEY_LEFTSHIFT) || keyboard->isKeyCodePressed(KEY_RIGHTSHIFT) };
 
+    // The release of a taken press is taken too (also once it ended). A press that reaches the
+    // clients makes them get its release
+    if (!e.isPressed)
+    {
+        if (s.m_takenKeys.erase(e.code))
+            return true;
+    }
+    else if (!e.isRepeat)
+        s.m_takenKeys.erase(e.code);
+
     if (s.m_active)
     {
         // Alt released (both of them): the selected window is activated. Clients get the release
@@ -366,36 +392,31 @@ bool WindowSwitcher::KeyEvent(const CZKeyboardKeyEvent &e) noexcept
         if (isAlt || isShift)
             return false;
 
-        if (e.isPressed)
+        // Released keys pressed before it began: the clients got the press, so the release too
+        // (else they'd repeat it)
+        if (!e.isPressed)
+            return false;
+
+        switch (e.code)
         {
-            switch (e.code)
-            {
-            case KEY_TAB:
-                s.step(shift ? -1 : 1);
-                break;
-            case KEY_RIGHT:
-                s.step(1);
-                break;
-            case KEY_LEFT:
-                s.step(-1);
-                break;
-            case KEY_ESC:
-                s.m_releaseTaken = KEY_ESC;
-                s.end();
-                break;
-            default:
-                break;
-            }
+        case KEY_TAB:
+            s.step(shift ? -1 : 1);
+            break;
+        case KEY_RIGHT:
+            s.step(1);
+            break;
+        case KEY_LEFT:
+            s.step(-1);
+            break;
+        case KEY_ESC:
+            s.end();
+            break;
+        default:
+            break;
         }
 
-        // Nothing else reaches clients meanwhile
-        return true;
-    }
-
-    // The release of the key that ended it (or of a Tab that found no window)
-    if (!e.isPressed && s.m_releaseTaken == e.code)
-    {
-        s.m_releaseTaken = 0;
+        // No other press reaches clients meanwhile
+        s.m_takenKeys.insert(e.code);
         return true;
     }
 
@@ -410,9 +431,8 @@ bool WindowSwitcher::KeyEvent(const CZKeyboardKeyEvent &e) noexcept
         return false;
 
     // Taken even without windows: Alt+Tab is never a client's
-    if (!s.begin(shift ? -1 : 1))
-        s.m_releaseTaken = KEY_TAB;
-
+    s.begin(shift ? -1 : 1);
+    s.m_takenKeys.insert(KEY_TAB);
     return true;
 }
 

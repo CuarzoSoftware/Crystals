@@ -13,6 +13,7 @@
 #include <AK/Effects/AKBackgroundBlurEffect.h>
 #include <AK/Effects/AKBackgroundBoxShadowEffect.h>
 #include <memory>
+#include <set>
 #include <vector>
 
 /**
@@ -80,10 +81,10 @@ private:
 
     AKBackgroundBlurEffect m_blur;
     AKBackgroundBoxShadowEffect m_shadow;
-    AKRoundSolidColor m_border; // A hairline around the strip, over its content
     AKContainer m_row { YGFlexDirectionRow, false, this };
     AKContainer m_titleBox { YGFlexDirectionRow, false, this };
     AKText m_title { "", &m_titleBox };
+    AKRoundSolidColor m_border { CZAdaptiveColor(0x00000000), CZBorderRadius(0), this }; // A hairline around the strip, over its content (its last child)
     std::vector<std::unique_ptr<Tile>> m_tiles;
 
     std::vector<CZWeak<ToplevelRole>> m_windows; // Being chosen from, in order
@@ -91,7 +92,7 @@ private:
     bool m_active { false }, m_shown { false }, m_dark { false };
     Int32 m_iconSize { 96 };
     SkIRect m_rect {};                           // The strip, global coordinates (while shown)
-    UInt32 m_releaseTaken { 0 };                 // Key whose release is still to be taken
+    std::set<UInt32> m_takenKeys;                // Taken presses: their releases are taken too
     bool m_buttonTaken { false };                // A press was taken: its release too
 
     CZTimer m_showTimer;

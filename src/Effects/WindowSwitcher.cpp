@@ -24,7 +24,14 @@ static constexpr SkScalar TitleFontSize { 13.f };
 static constexpr size_t TitleMaxChars { 64 };
 static constexpr SkScalar MinimizedOpacity { 0.45f };
 static constexpr SkScalar ShadowRadius { 30.f };
-static constexpr Int32 ShadowOffsetY { 24 };
+static constexpr Int32 ShadowOffsetY { 8 };
+
+// Vibrancy: the backdrop blurred, saturated and under a translucent tint per color scheme (the
+// values of Marco's MBlurMaterial::Popover, the macOS material of panels like this one)
+static constexpr SkScalar BlurRadius { 24.f };
+static constexpr SkScalar BlurSaturation { 1.8f };
+static constexpr SkColor BlurTintLight { 0xB8EDEDED };
+static constexpr SkColor BlurTintDark { 0xB3242424 };
 static constexpr SkColor ShadowColor { 0x73000000 };
 
 // The dock's icons: its theme first (see Shelf's DOCK_ICON_THEME), then any
@@ -90,6 +97,9 @@ WindowSwitcher::WindowSwitcher() noexcept :
     m_row.layout().setGap(YGGutterColumn, TileGap);
 
     m_shadow.setBorderRadius(CZBorderRadius(Radius));
+    m_blur.setBlurRadius(BlurRadius);
+    m_blur.setMaterial(CZColorScheme::Light, { BlurSaturation, SkColor4f::FromColor(BlurTintLight) });
+    m_blur.setMaterial(CZColorScheme::Dark,  { BlurSaturation, SkColor4f::FromColor(BlurTintDark) });
     m_border.setBorderRadius(CZBorderRadius(Radius));
     m_border.setPassive();
     m_border.setStrokeWidth(1);

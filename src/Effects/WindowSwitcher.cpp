@@ -45,6 +45,20 @@ static bool Listed(LSurface *surface) noexcept
     return surface->mapped() || surface->toplevel()->isMinimized();
 }
 
+// The window a child window (dialog) belongs to, the one listed
+static ToplevelRole *Root(LToplevelRole *toplevel) noexcept
+{
+    if (!toplevel || !toplevel->surface())
+        return static_cast<ToplevelRole*>(toplevel);
+
+    LSurface *surface { toplevel->surface() };
+
+    while (surface->parent() && surface->parent()->toplevel())
+        surface = surface->parent();
+
+    return static_cast<ToplevelRole*>(surface->toplevel());
+}
+
 WindowSwitcher::Tile::Tile(AKNode *parent) noexcept :
     back(CZAdaptiveColor(0), CZBorderRadius(0), parent)
 {
@@ -57,8 +71,7 @@ WindowSwitcher::Tile::Tile(AKNode *parent) noexcept :
 WindowSwitcher::WindowSwitcher() noexcept :
     AKContainer(YGFlexDirectionColumn, false),
     m_blur(this),
-    m_shadow(ShadowRadius, SkIPoint::Make(0, ShadowOffsetY), ShadowColor, false, this),
-    m_border(CZAdaptiveColor(0x00000000), CZBorderRadius(Radius), this)
+    m_shadow(ShadowRadius, SkIPoint::Make(0, ShadowOffsetY), ShadowColor, false, this)
 {
     // Clicks are taken from the pointer (see PointerButton()), not by the nodes.
     setPassive();
@@ -77,6 +90,7 @@ WindowSwitcher::WindowSwitcher() noexcept :
     m_row.layout().setGap(YGGutterColumn, TileGap);
 
     m_shadow.setBorderRadius(CZBorderRadius(Radius));
+    m_border.setBorderRadius(CZBorderRadius(Radius));
     m_border.setPassive();
     m_border.setStrokeWidth(1);
     m_border.layout().setPositionType(YGPositionTypeAbsolute);
@@ -112,6 +126,8 @@ void WindowSwitcher::Cancel() noexcept
 
 void WindowSwitcher::Activated(ToplevelRole *toplevel) noexcept
 {
+    // A dialog: its parent is the one used
+    toplevel = Root(toplevel);
     std::erase_if(s_recent, [toplevel](const auto &w){ return !w.get() || w.get() == toplevel; });
 
     if (toplevel)
@@ -148,7 +164,7 @@ bool WindowSwitcher::begin(Int32 step) noexcept
     // From the active window (the first one, being the last activated): without one (e.g. the
     // desktop is the active "app") the first step lands on the most recent window itself
     const Int64 count { Int64(m_windows.size()) };
-    const Int64 from { seat()->activeToplevel() == m_windows.front().get() ? 0 : -(step > 0 ? 1 : 0) };
+    const Int64 from { Root(seat()->activeToplevel()) == m_windows.front().get() ? 0 : -(step > 0 ? 1 : 0) };
     m_selected = size_t((((from + step) % count) + count) % count);
     m_active = true;
     m_showTimer.start(ShowDelayMs);
@@ -349,6 +365,16 @@ bool WindowSwitcher::KeyEvent(const CZKeyboardKeyEvent &e) noexcept
     const bool isShift { e.code == KEY_LEFTSHIFT || e.code == KEY_RIGHTSHIFT };
     const bool shift { keyboard->isKeyCodePressed(KEY_LEFTSHIFT) || keyboard->isKeyCodePressed(KEY_RIGHTSHIFT) };
 
+    // The release of a taken press is taken too (also once it ended). A press that reaches the
+    // clients makes them get its release
+    if (!e.isPressed)
+    {
+        if (s.m_takenKeys.erase(e.code))
+            return true;
+    }
+    else if (!e.isRepeat)
+        s.m_takenKeys.erase(e.code);
+
     if (s.m_active)
     {
         // Alt released (both of them): the selected window is activated. Clients get the release
@@ -366,36 +392,31 @@ bool WindowSwitcher::KeyEvent(const CZKeyboardKeyEvent &e) noexcept
         if (isAlt || isShift)
             return false;
 
-        if (e.isPressed)
+        // Released keys pressed before it began: the clients got the press, so the release too
+        // (else they'd repeat it)
+        if (!e.isPressed)
+            return false;
+
+        switch (e.code)
         {
-            switch (e.code)
-            {
-            case KEY_TAB:
-                s.step(shift ? -1 : 1);
-                break;
-            case KEY_RIGHT:
-                s.step(1);
-                break;
-            case KEY_LEFT:
-                s.step(-1);
-                break;
-            case KEY_ESC:
-                s.m_releaseTaken = KEY_ESC;
-                s.end();
-                break;
-            default:
-                break;
-            }
+        case KEY_TAB:
+            s.step(shift ? -1 : 1);
+            break;
+        case KEY_RIGHT:
+            s.step(1);
+            break;
+        case KEY_LEFT:
+            s.step(-1);
+            break;
+        case KEY_ESC:
+            s.end();
+            break;
+        default:
+            break;
         }
 
-        // Nothing else reaches clients meanwhile
-        return true;
-    }
-
-    // The release of the key that ended it (or of a Tab that found no window)
-    if (!e.isPressed && s.m_releaseTaken == e.code)
-    {
-        s.m_releaseTaken = 0;
+        // No other press reaches clients meanwhile
+        s.m_takenKeys.insert(e.code);
         return true;
     }
 
@@ -410,9 +431,8 @@ bool WindowSwitcher::KeyEvent(const CZKeyboardKeyEvent &e) noexcept
         return false;
 
     // Taken even without windows: Alt+Tab is never a client's
-    if (!s.begin(shift ? -1 : 1))
-        s.m_releaseTaken = KEY_TAB;
-
+    s.begin(shift ? -1 : 1);
+    s.m_takenKeys.insert(KEY_TAB);
     return true;
 }
 

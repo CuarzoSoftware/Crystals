@@ -15,6 +15,7 @@
 #include <Core/Workspaces.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
+#include <Effects/WindowSwitcher.h>
 #include <Core/SessionLock.h>
 #include <Capture/CaptureUI.h>
 #include <Capture/FloatingThumbnail.h>
@@ -29,6 +30,7 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
     // Locked: only to the lock surface (no shortcuts, see SessionLockManager)
     if (SessionLockManager::IsLocked())
     {
+        WindowSwitcher::Cancel();
         LKeyboard::keyEvent(e);
         return;
     }
@@ -54,6 +56,11 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
             return;
         }
     }
+
+    // Alt+Tab (the window switcher) and every key while it's choosing: never sent to clients, except
+    // the modifiers
+    if (WindowSwitcher::KeyEvent(e))
+        return;
 
     // Ctrl+Super+Up/Down (Exposé), Escape while it's shown, Ctrl+Super+Left/Right (workspaces),
     // Super+D (Show Desktop): never sent to clients

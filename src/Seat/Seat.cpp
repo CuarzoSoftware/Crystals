@@ -4,6 +4,7 @@
 #include <Seat/Output.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
+#include <Effects/WindowSwitcher.h>
 #include <Roles/ToplevelRole.h>
 #include <Core/Workspaces.h>
 #include <Core/SessionLock.h>
@@ -82,6 +83,9 @@ void Seat::activeToplevelChanged(LToplevelRole *prev) noexcept
 
     if (activeToplevel())
     {
+        // The most recently used one, for the window switcher
+        WindowSwitcher::Activated(static_cast<ToplevelRole*>(activeToplevel()));
+
         // The windows moved aside come back
         ShowDesktop::WindowActivated(static_cast<ToplevelRole*>(activeToplevel()));
         activeToplevel()->surface()->backgroundBlur()->configureState(LBackgroundBlur::Enabled);

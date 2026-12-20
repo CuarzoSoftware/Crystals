@@ -21,6 +21,7 @@
 #include <Core/Workspaces.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
+#include <Effects/WindowSwitcher.h>
 #include <Effects/Zoom.h>
 #include <Capture/CaptureUI.h>
 #include <Capture/FloatingThumbnail.h>
@@ -401,6 +402,10 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
         return;
 
     if (!seat()->dnd()->dragging() && !draggingSurface() && FloatingThumbnail::PointerButton(e, cursor()->pos()))
+        return;
+
+    // The window switcher's strip: an icon chooses that window, a click outside closes it
+    if (WindowSwitcher::PointerButton(e))
         return;
 
     if (!seat()->dnd()->dragging() && !draggingSurface() && Expose::PointerButton(e))

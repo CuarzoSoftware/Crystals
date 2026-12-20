@@ -26,7 +26,9 @@ Scene::Scene() noexcept
     for (auto &layer : layers)
         containers.push_back(&layer);
 
-    containers.insert(containers.end(), { &animations, &shell, &expose, &launchpad, &docks, &notifications, &popups, &top, &capture, &blackouts, &lock });
+    // One by one: GCC 15 warns (-Warray-bounds, a false positive) about inserting the list at once
+    for (AKContainer *container : { &animations, &shell, &expose, &launchpad, &docks, &notifications, &popups, &top, &capture, &blackouts, &lock })
+        containers.push_back(container);
 
     for (AKContainer *container : containers)
     {

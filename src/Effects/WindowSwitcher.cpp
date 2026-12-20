@@ -34,9 +34,6 @@ static constexpr SkColor BlurTintLight { 0xB8EDEDED };
 static constexpr SkColor BlurTintDark { 0xB3242424 };
 static constexpr SkColor ShadowColor { 0x73000000 };
 
-// The dock's icons: its theme first (see Shelf's DOCK_ICON_THEME), then any
-static constexpr const char *IconTheme { "WhiteSur-light" };
-
 // A tile is its icon plus a margin of 1/12 of it on each side, rounded by 20%.
 static constexpr Int32 TileSize(Int32 icon) noexcept { return icon + 2 * (icon / 12); }
 static constexpr Int32 TileRadius(Int32 icon) noexcept { return TileSize(icon) / 5; }
@@ -290,13 +287,8 @@ void WindowSwitcher::present() noexcept
         t->icon.layout().setWidth(m_iconSize);
         t->icon.layout().setHeight(m_iconSize);
 
-        // The app's icon (its .desktop entry's), else one named after its id, else a generic one
-        ABIconKey key;
-        key.appId = window->appId();
-        key.names = { window->appId(), "application-x-executable", "application-default-icon" };
-        key.themes = { IconTheme, "" };
-        key.size = m_iconSize;
-        key.scale = std::max(1, Int32(std::ceil(output->scale())));
+        // The app's icon as the dock shows it (its entry found from the window's app id)
+        const ABIconKey key { ABIconKey::App(window->appId(), m_iconSize, std::max(1, Int32(std::ceil(output->scale())))) };
         t->icon.setImage(GetCompositor()->assetBroker->icon(key, { pixels, pixels }));
         t->icon.setOpacity(window->isMinimized() ? MinimizedOpacity : 1.f);
     }

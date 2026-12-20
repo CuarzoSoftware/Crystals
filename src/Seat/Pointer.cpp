@@ -19,6 +19,7 @@
 #include <Decorations/SSD.h>
 #include <Effects/TopbarAutoHide.h>
 #include <Core/Workspaces.h>
+#include <Core/Tiling.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
 #include <Effects/WindowSwitcher.h>
@@ -188,6 +189,9 @@ void Pointer::refresh() noexcept
 
 void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
+    // A tiled window being dragged: where it would land is shown
+    Tiling::PointerMoved();
+
     // Zoomed (see Zoom): the cursor moves as fast on screen as without zoom, and the magnified part
     // follows it (see Output::paintGL(), also when the cursor is hidden)
     static bool slowed { false };
@@ -378,6 +382,9 @@ void Pointer::setCursorRequest(std::shared_ptr<LCursorSource> source) noexcept
 
 void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
 {
+    // A drag or resize of a tiled window may end with this release
+    Tiling::PointerButton(e);
+
     // What's under the cursor is checked again once a release was handled (sent to the clients),
     // never on a press: a press may hide what it pressed (a menu, a window), and its release goes
     // where the press went, not to what's behind it.

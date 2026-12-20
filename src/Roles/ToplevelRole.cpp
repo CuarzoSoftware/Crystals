@@ -8,6 +8,7 @@
 #include <Effects/TopbarAutoHide.h>
 #include <Effects/FullscreenAnimation.h>
 #include <Core/Workspaces.h>
+#include <Core/Tiling.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
 #include <Core/Client.h>
@@ -37,6 +38,7 @@ ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params) 
 
 ToplevelRole::~ToplevelRole()
 {
+    Tiling::Removed(*this);
     Workspaces::Removed(*this);
     m_ssd.reset();
 
@@ -452,6 +454,8 @@ void ToplevelRole::titleChanged()
 
     if (m_ssd)
         m_ssd->setTitle(title());
+
+    Tiling::TitleChanged(*this);
 }
 
 void ToplevelRole::updateDecorations() noexcept
@@ -541,6 +545,7 @@ void ToplevelRole::minimizedChanged()
 
     surf->view.syncVisibility();
     Workspaces::Sync(*this);
+    Tiling::Check(*this); // Minimized: its tile goes to the others. Restored: it gets one again
     Expose::WindowsChanged();
 
     // Restored: the windows moved aside come back
@@ -583,6 +588,12 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
         restoredFromFullscreen();
 
     Workspaces::Sync(*this);
+
+    // Tiled if it should be, and back in its tile once restored from maximized or fullscreen
+    Tiling::Check(*this);
+
+    if (changes.has(StateChanged) && (isFullscreen() != prev.windowState.has(CZWinFullscreen) || isMaximized() != prev.windowState.has(CZWinMaximized)))
+        Tiling::LayoutAll();
 
     // Activated in another workspace (e.g. from the dock): show it. Not mapped yet (Louvre applies
     // the state before mapping): once mapped and placed, see Surface::mappingChanged()

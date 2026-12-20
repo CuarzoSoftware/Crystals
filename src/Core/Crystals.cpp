@@ -48,6 +48,7 @@
 #include <Core/KeyboardSettings.h>
 #include <Core/TrackpadSettings.h>
 #include <Core/MouseSettings.h>
+#include <Core/Tiling.h>
 #include <Core/AccessibilitySettings.h>
 #include <Core/DisplaySettings.h>
 #include <Capture/MainQueue.h>
@@ -85,6 +86,7 @@ void Crystals::initialized() noexcept
     SSD::WarmUp(); // Not when the first decorated window appears (the font lookup stalls)
     TrackpadSettings::Init();
     MouseSettings::Init();
+    Tiling::Init();
     AccessibilitySettings::Init();
     GetSeat()->configureInputDevices();
     // Like LCompositor::initialized(), but the outputs as saved (see OutputConfig)
@@ -424,6 +426,7 @@ void Crystals::uninitialized() noexcept
     SleepLock::Clear();
     TrackpadSettings::Clear();
     MouseSettings::Clear();
+    Tiling::Clear();
     AccessibilitySettings::Clear();
     DisplaySettings::Clear();
     m_colorSchemeMonitor.reset();

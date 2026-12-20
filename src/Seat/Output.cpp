@@ -19,6 +19,7 @@
 #include <Effects/MinimizeAnimation.h>
 #include <Effects/FullscreenAnimation.h>
 #include <Core/Workspaces.h>
+#include <Core/Tiling.h>
 #include <Core/SessionState.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
@@ -331,6 +332,7 @@ void Output::availableGeometryChanged()
 {
     // Once settled too (see Workspaces::EnsureReachable())
     Workspaces::ScheduleReachable();
+    Tiling::LayoutAll(); // The tiles share the new area
 
     // Applying an output configuration: once done (outputs may still move)
     if (Configuring)

@@ -11,6 +11,7 @@
 #include <Seat/Pointer.h>
 #include <Effects/TopbarAutoHide.h>
 #include <Core/Workspaces.h>
+#include <Core/Tiling.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
 #include <Effects/ResizeBlackout.h>
@@ -120,6 +121,7 @@ void Surface::mappingChanged()
     if (toplevel())
     {
         Workspaces::Sync(*static_cast<ToplevelRole*>(toplevel()));
+        Tiling::Check(*static_cast<ToplevelRole*>(toplevel())); // Mapped: it gets a tile. Unmapped: it leaves it
 
         // E.g. an app launched from the dock: Exposé closes, the window shown as usual on top
         if (mapped() && toplevel()->isActivated())

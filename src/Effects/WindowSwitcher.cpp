@@ -19,9 +19,9 @@ static constexpr Int32 IconSizes[] { 96, 64, 48 };
 static constexpr Int32 TileGap { 4 };
 static constexpr Int32 PadX { 14 }, PadTop { 14 }, PadBottom { 12 };
 static constexpr Int32 TitleGap { 8 }, TitleHeight { 18 };
+static constexpr Int32 TitleMarginX { 12 }; // On each side, within the strip's padding
 static constexpr Int32 Radius { 26 };
 static constexpr SkScalar TitleFontSize { 13.f };
-static constexpr size_t TitleMaxChars { 64 };
 static constexpr SkScalar MinimizedOpacity { 0.45f };
 static constexpr SkScalar ShadowRadius { 30.f };
 static constexpr Int32 ShadowOffsetY { 8 };
@@ -110,6 +110,12 @@ WindowSwitcher::WindowSwitcher() noexcept :
     m_titleBox.layout().setHeight(TitleHeight);
     m_titleBox.layout().setAlignItems(YGAlignCenter);
     m_titleBox.layout().setJustifyContent(YGJustifyCenter);
+    m_titleBox.layout().setPadding(YGEdgeLeft, TitleMarginX);
+    m_titleBox.layout().setPadding(YGEdgeRight, TitleMarginX);
+
+    // A long title ends with an ellipsis within the margins
+    m_title.setTruncates(true);
+    m_title.layout().setFlexShrink(1.f);
 
     m_title.setFontSize(TitleFontSize);
     m_title.setFontStyle(SkFontStyle(SkFontStyle::kMedium_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant));
@@ -330,22 +336,6 @@ void WindowSwitcher::updateSelection() noexcept
 
     if (m_selected < m_windows.size() && m_windows[m_selected].get())
         title = m_windows[m_selected]->title().empty() ? m_windows[m_selected]->appId() : m_windows[m_selected]->title();
-
-    // Shortened to a line (whole UTF-8 characters)
-    size_t chars { 0 }, bytes { 0 };
-
-    while (bytes < title.size() && chars < TitleMaxChars)
-    {
-        bytes++;
-
-        while (bytes < title.size() && (static_cast<unsigned char>(title[bytes]) & 0xC0) == 0x80)
-            bytes++;
-
-        chars++;
-    }
-
-    if (bytes < title.size())
-        title = title.substr(0, bytes) + "…";
 
     m_title.setText(title);
 }

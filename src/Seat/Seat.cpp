@@ -7,6 +7,7 @@
 #include <Effects/WindowSwitcher.h>
 #include <Roles/ToplevelRole.h>
 #include <Core/Workspaces.h>
+#include <Core/Tabs.h>
 #include <Core/Tiling.h>
 #include <Core/SessionLock.h>
 #include <Louvre/Roles/LSubsurfaceRole.h>
@@ -89,6 +90,7 @@ void Seat::activeToplevelChanged(LToplevelRole *prev) noexcept
 
         // New windows are tiled beside it
         Tiling::Activated(static_cast<ToplevelRole*>(activeToplevel()));
+        Tabs::Activated(static_cast<ToplevelRole*>(activeToplevel())); // A parked tab: shown
 
         // The windows moved aside come back
         ShowDesktop::WindowActivated(static_cast<ToplevelRole*>(activeToplevel()));

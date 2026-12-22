@@ -861,6 +861,11 @@ bool Tiling::Enabled() noexcept
     return s && s->settings.enabled;
 }
 
+bool Tiling::Tiled(ToplevelRole &toplevel) noexcept
+{
+    return s && s->settings.enabled && s->where.count(&toplevel);
+}
+
 void Tiling::Init() noexcept
 {
     if (s)

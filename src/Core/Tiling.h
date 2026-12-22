@@ -40,6 +40,9 @@ public:
     static void Clear() noexcept;
     static bool Enabled() noexcept;
 
+    /// Whether @p toplevel has a tile (snapping leaves those to tiling).
+    static bool Tiled(ToplevelRole &toplevel) noexcept;
+
     /// Something about @p toplevel changed (mapped, minimized, its desktop, its state): it's tiled,
     /// untiled or moved to its desktop's tree as needed.
     static void Check(ToplevelRole &toplevel) noexcept;

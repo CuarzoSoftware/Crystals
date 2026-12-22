@@ -8,6 +8,8 @@
 #include <Effects/TopbarAutoHide.h>
 #include <Effects/FullscreenAnimation.h>
 #include <Core/Workspaces.h>
+#include <Core/Snapping.h>
+#include <Core/Tabs.h>
 #include <Core/Tiling.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
@@ -39,6 +41,8 @@ ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params) 
 ToplevelRole::~ToplevelRole()
 {
     Tiling::Removed(*this);
+    Snapping::Removed(*this);
+    Tabs::Removed(*this);
     Workspaces::Removed(*this);
     m_ssd.reset();
 
@@ -70,7 +74,7 @@ SkIPoint ToplevelRole::rolePos() const
 {
     // Away while its workspace isn't shown (see Workspaces), or while the desktop is (see ShowDesktop)
     return LToplevelRole::rolePos() + SkIPoint::Make(0, titlebarHeight()) + Workspaces::ParkOffset(surface()) +
-           ShowDesktop::ParkOffset(surface());
+           ShowDesktop::ParkOffset(surface()) + Tabs::ParkOffset(surface());
 }
 
 void ToplevelRole::configureAvailableBounds() noexcept
@@ -456,6 +460,7 @@ void ToplevelRole::titleChanged()
         m_ssd->setTitle(title());
 
     Tiling::TitleChanged(*this);
+    Tabs::Update(*this);
 }
 
 void ToplevelRole::updateDecorations() noexcept
@@ -594,6 +599,8 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
 
     if (changes.has(StateChanged) && (isFullscreen() != prev.windowState.has(CZWinFullscreen) || isMaximized() != prev.windowState.has(CZWinMaximized)))
         Tiling::LayoutAll();
+
+    Tabs::Update(*this); // Its group's bar follows its size and state
 
     // Activated in another workspace (e.g. from the dock): show it. Not mapped yet (Louvre applies
     // the state before mapping): once mapped and placed, see Surface::mappingChanged()

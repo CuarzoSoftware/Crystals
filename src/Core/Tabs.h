@@ -14,13 +14,19 @@
  * A group shows one window at a time, its tabs on a bar rising out of that window's top in the title
  * bar's colour: 34 px, its top corners round (18 px), and when it is snapped at the top of the screen,
  * 6 px under the menu bar with concave shoulders (18 px) where it meets a neighbour. Inside, an even
- * inset of 6 px; the tabs share the width, the shown one lighter; close at the end acts
- * on the shown window.
+ * inset of 6 px; the tabs share the width, the shown one lighter; at the end, close acts on the
+ * shown window and minimise on the whole group.
  *
  * - Clicking a tab shows its window at the same place and size. The others are parked away (not
  *   drawn, no input), like windows of a workspace out of view.
- * - Dragging a tab out takes its window out of the group, under the pointer, still moving.
+ * - Dragging a tab along the bar reorders it: the others slide aside of where it would land.
+ *   Dragging it out of the bar takes its window out of the group, under the pointer, still moving.
  *   Dragging the bar elsewhere moves the shown window, and the group with it.
+ * - Minimising any window of a group minimises them all. The group waits as a pile in the middle
+ *   of the menu bar: its icons (three at most), how many windows, and on hover their pictures as
+ *   they were. A click brings them all back, a click on a picture with that window shown. So does
+ *   bringing any of them back another way (the dock, the window switcher).
+ * - A title cut short shows whole under its tab once the pointer rests there.
  * - Activating a window of a group (the window switcher, the dock) shows its tab.
  * - Closing a window closes only its tab; with one tab left the bar goes away and the window takes
  *   the whole place again.
@@ -70,8 +76,14 @@ public:
     /// Presses on a bar (true: taken, no one else gets it) and their releases.
     static bool PointerButton(const CZPointerButtonEvent &e) noexcept;
 
-    /// The cursor moved: a tab may be dragged out.
+    /// The cursor moved: a tab may be dragged along its bar or out of it, a pile or a tab hovered.
     static void PointerMoved() noexcept;
+
+    /// @p toplevel was minimised or brought back: the rest of its group goes with it.
+    static void MinimizedChanged(ToplevelRole &toplevel) noexcept;
+
+    /// The pictures of the groups about to be minimised (from Output::paintGL(): needs its GL context).
+    static void ProcessPending(Output &output) noexcept;
 };
 
 #endif // TABS_H

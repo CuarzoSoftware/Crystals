@@ -7,6 +7,7 @@
 #include <Ream/RSurface.h>
 #include <Ream/RPass.h>
 #include <Seat/Output.h>
+#include <Core/Tabs.h>
 #include <Core/DisplaySettings.h>
 #include <Louvre/Seat/LSeat.h>
 #include <Seat/Pointer.h>
@@ -89,6 +90,7 @@ void Output::paintGL()
     res->ignoreKayRepaintCalls = false;
 
     // Bake (un)minimizing toplevels (needs this thread's GL context) before rendering.
+    Tabs::ProcessPending(*this); // Pictures of the groups being minimised, before their windows go
     MinimizeAnimation::ProcessPending(*this);
 
     // Exposé / fullscreen animations: snapshots of the windows that drew

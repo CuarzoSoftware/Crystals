@@ -516,6 +516,8 @@ void ToplevelRole::enforceMinSize() noexcept
 
 void ToplevelRole::minimizedChanged()
 {
+    Tabs::MinimizedChanged(*this); // One of a group: the others go or come back with it
+
     // Like Louvre's default, but minimized windows stay activated: they're drawn as they were (e.g.
     // with their background blur) in their dock thumbnail. Restored without becoming the active
     // window (e.g. another window was activated meanwhile), they're deactivated then.
@@ -535,17 +537,21 @@ void ToplevelRole::minimizedChanged()
         // Restored: it's the active window again, above the others. If another one became the active
         // one meanwhile, it's told it was deactivated and activated again (sent as one
         // configuration): once acked it takes over like any other activation.
-        if (pendingConfiguration().windowState.has(CZWinActivated) && seat()->activeToplevel() != this)
-            configureState(pendingConfiguration().windowState & ~CZWinActivated);
+        // (Not a window parked behind its group's shown one, see Tabs)
+        if (!Tabs::Parked(*this))
+        {
+            if (pendingConfiguration().windowState.has(CZWinActivated) && seat()->activeToplevel() != this)
+                configureState(pendingConfiguration().windowState & ~CZWinActivated);
 
-        configureState(pendingConfiguration().windowState | CZWinActivated);
-        surface()->raise();
+            configureState(pendingConfiguration().windowState | CZWinActivated);
+            surface()->raise();
+        }
     }
 
     auto *surf { static_cast<Surface*>(surface()) };
 
     // Not while Exposé is shown: right away (it rebuilds its layout)
-    if (surf->mapped() && !Expose::Active())
+    if (surf->mapped() && !Expose::Active() && !Tabs::Parked(*this))
         MinimizeAnimation::Start(*this, isMinimized());
 
     surf->view.syncVisibility();

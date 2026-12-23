@@ -50,6 +50,20 @@ void Expose::Clear() noexcept
 }
 
 Expose::Expose() noexcept :
+    m_dropAnim(DropMs,
+        [this](CZAnimation *a){ dropStep(a->value()); },
+        [this](CZAnimation*)
+        {
+            dropStep(1.0);
+            finishDrop();
+        }),
+    m_barAnim(BarMoveMs,
+        [this](CZAnimation *a){ barStep(a->value()); },
+        [this](CZAnimation*)
+        {
+            barStep(1.0);
+            m_barMoves.clear();
+        }),
     m_addAnim(AddMs,
         [this](CZAnimation *a){ addStep(a->value()); },
         [this](CZAnimation*)
@@ -123,6 +137,9 @@ void Expose::Reset() noexcept
     e.m_spring.pause();
     e.m_zoom.pause();
     e.m_addAnim.pause();
+    e.commitDrop();
+    e.m_barAnim.pause();
+    e.m_barMoves.clear();
     e.m_open = false;
     e.m_swiping = false;
     e.m_zoomThumb = nullptr;
@@ -319,6 +336,20 @@ static std::shared_ptr<RImage> CloseShadowImage(std::unordered_map<Int32, std::s
 
 void Expose::build() noexcept
 {
+    // A window flying to a thumbnail: moved there right away (its Window is recreated)
+    commitDrop();
+
+    // Where the bar's thumbnails are now (maybe moving already), by workspace (indexes change)
+    struct Was { const Output *output; UInt32 desktopId; const void *fullscreen; SkRect rect; };
+    std::vector<Was> was;
+    m_barAnim.pause();
+    m_barMoves.clear();
+
+    for (auto &screen : m_screens)
+        for (auto &thumb : screen->thumbs)
+            if (thumb->box.visible() && !thumb->rect.isEmpty())
+                was.push_back({ screen->output, thumb->desktopId, thumb->fullscreen, thumb->rect });
+
     // Thumbnails are recreated: a press in progress is dropped, an addition finished
     m_addAnim.pause();
     m_addScreen = nullptr;
@@ -447,10 +478,49 @@ void Expose::build() noexcept
         layoutScreen(*screen);
     }
 
-    // Removed workspaces' thumbnails still fading out: above the new bars
-    for (auto &r : m_removed)
-        if (!r->done)
-            r->box.setParent(&layer);
+    // The thumbnails that were shown before and moved (e.g. a workspace removed): from where they were
+    for (auto &screen : m_screens)
+        for (auto &thumb : screen->thumbs)
+        {
+            if (!thumb->box.visible() || thumb->rect.isEmpty())
+                continue;
+
+            for (const Was &w : was)
+                if (w.output == screen->output && (thumb->desktopId ? w.desktopId == thumb->desktopId :
+                                                   thumb->fullscreen && w.fullscreen == thumb->fullscreen))
+                {
+                    if (w.rect != thumb->rect)
+                        m_barMoves.push_back({ screen.get(), thumb.get(), w.rect, thumb->rect });
+                    break;
+                }
+        }
+
+    if (!m_barMoves.empty())
+    {
+        barStep(0.0);
+        m_barAnim.setDuration(BarMoveMs);
+        m_barAnim.reset();
+    }
+}
+
+void Expose::barStep(Float64 t) noexcept
+{
+    const SkScalar e { SkScalar(CZEase::InOutCubic(std::clamp(t, 0.0, 1.0))) };
+
+    for (const BarMove &m : m_barMoves)
+        placeThumbRect(*m.screen, *m.thumb, Lerp(m.from, m.to, e));
+
+    repaint();
+}
+
+void Expose::finishBarMoves() noexcept
+{
+    if (m_barMoves.empty())
+        return;
+
+    m_barAnim.pause();
+    barStep(1.0);
+    m_barMoves.clear();
 }
 
 // Windows laid out in rows, keeping their order (top to bottom, left to right), as large as possible
@@ -559,6 +629,25 @@ static std::shared_ptr<RImage> CloseShadowImage(std::unordered_map<Int32, std::s
     return cache[scale] = surface->image();
 }
 
+// The size of the bar's thumbnails for @p count workspaces on an output of @p r, and their y in the
+// bar: a fraction of the output's height (ThumbHeight), smaller if they don't fit between the plus
+// buttons' room on both sides (the row is centered), centered in the bar's height (which stays)
+struct ThumbsLayoutResult { SkScalar w, h, y; };
+static ThumbsLayoutResult ThumbsLayout(const SkRect &r, size_t count) noexcept
+{
+    const SkScalar fullH { std::round(r.height() * Expose::ThumbHeight) };
+    const SkScalar fullW { std::round(fullH * r.width() / std::max(1.f, r.height())) };
+    const SkScalar room { r.width() - 2.f * (2.f * Expose::BarPadding + Expose::PlusIconSize) };
+    const SkScalar n { SkScalar(count) };
+    SkScalar w { fullW };
+
+    if (count > 0 && n * fullW + (n - 1.f) * Expose::ThumbGap > room)
+        w = std::max(1.f, std::floor((room - (n - 1.f) * Expose::ThumbGap) / n));
+
+    const SkScalar h { std::round(w * fullH / std::max(1.f, fullW)) };
+    return { w, h, Expose::BarPadding + std::round((fullH - h) * 0.5f) };
+}
+
 void Expose::layoutScreen(Screen &screen) noexcept
 {
     Output &output { *screen.output };
@@ -567,11 +656,10 @@ void Expose::layoutScreen(Screen &screen) noexcept
     const CZColorScheme scheme { GetCompositor()->colorScheme() };
     const bool dark { scheme == CZColorScheme::Dark };
 
-    // The bar: a thumbnail of each workspace, centered
-    const SkScalar thumbH { std::round(r.height() * ThumbHeight) };
-    const SkScalar thumbW { std::round(thumbH * r.width() / std::max(1.f, r.height())) };
+    // The bar: a thumbnail of each workspace, centered (its height for full size ones, see ThumbsLayout())
     const size_t count { ws ? ws->count() : 1 };
-    screen.barHeight = thumbH + 2 * BarPadding;
+    const SkScalar fullH { std::round(r.height() * ThumbHeight) };
+    screen.barHeight = fullH + 2 * BarPadding;
 
     screen.bar.setPassive();
     screen.bar.layout().setPositionType(YGPositionTypeAbsolute);
@@ -607,6 +695,8 @@ void Expose::layoutScreen(Screen &screen) noexcept
         if (!ws || !ws->closing(i))
             shownCount++;
 
+    const auto [thumbW, thumbH, thumbY] { ThumbsLayout(r, shownCount) };
+
     const SkScalar total { shownCount * thumbW + (shownCount > 0 ? shownCount - 1 : 0) * ThumbGap };
     const SkScalar x0 { std::round((r.width() - total) * 0.5f) };
     const SkScalar fit { thumbW / std::max(1.f, r.width()) }; // Output -> thumbnail
@@ -628,8 +718,10 @@ void Expose::layoutScreen(Screen &screen) noexcept
     {
         auto &thumb { screen.thumbs.emplace_back(std::make_unique<Thumb>()) };
         thumb->workspace = i;
+        thumb->desktopId = ws ? ws->desktopId(i) : 0;
+        thumb->fullscreen = ws ? ws->toplevel(i) : nullptr;
         const bool closing { ws && ws->closing(i) };
-        thumb->rect = closing ? SkRect::MakeEmpty() : SkRect::MakeXYWH(x0 + slot++ * (thumbW + ThumbGap), BarPadding, thumbW, thumbH);
+        thumb->rect = closing ? SkRect::MakeEmpty() : SkRect::MakeXYWH(x0 + slot++ * (thumbW + ThumbGap), thumbY, thumbW, thumbH);
         thumb->box.setVisible(!closing);
 
         // The current one's outline, around it
@@ -693,9 +785,10 @@ void Expose::layoutScreen(Screen &screen) noexcept
     // The plus button on the right, centered on the thumbnails, and the new desktop peeking in
     // from the edge behind it (shown while hovered, see setPlusHovered())
     screen.thumbHeight = thumbH;
+    screen.thumbY = thumbY;
     screen.desktopImage = desktop;
-    screen.plusRect = SkRect::MakeXYWH(r.width() - BarPadding - PlusIconSize, BarPadding + (thumbH - PlusIconSize) / 2.f, PlusIconSize, PlusIconSize);
-    screen.peekRect = SkRect::MakeXYWH(r.width() - thumbW * PeekVisible, BarPadding, thumbW, thumbH);
+    screen.plusRect = SkRect::MakeXYWH(r.width() - BarPadding - PlusIconSize, BarPadding + (fullH - PlusIconSize) / 2.f, PlusIconSize, PlusIconSize);
+    screen.peekRect = SkRect::MakeXYWH(r.width() - thumbW * PeekVisible, thumbY, thumbW, thumbH);
 
     screen.peek.setPassive();
     screen.peek.enableChildrenClipping(true);
@@ -862,6 +955,8 @@ void Expose::placeThumbWindows(Screen &screen, Thumb &thumb, SkScalar fit) noexc
 
 void Expose::zoomInto(Screen &screen, Thumb &thumb) noexcept
 {
+    finishBarMoves();
+
     // From where it is in the bar, above everything of Exposé
     const SkIRect &r { screen.output->rect() };
     const SkScalar p { SkScalar(std::clamp(m_progress, 0.0, 1.0)) };
@@ -995,8 +1090,8 @@ void Expose::apply() noexcept
             w->dirty = true;
         }
 
-        // Being dragged: where the pointer takes it (see dragWindowTo())
-        if (w.get() == m_pressWindow && m_windowDragging)
+        // Being dragged or flying to a thumbnail: where the pointer or the drop takes it
+        if ((w.get() == m_pressWindow && m_windowDragging) || w.get() == m_dropWindow)
             continue;
 
         // Its shadow scaled with it
@@ -1156,6 +1251,7 @@ void Expose::animateTo(Float64 target, Float64 velocity) noexcept
 
 void Expose::close(ToplevelRole *toplevel) noexcept
 {
+    finishDrop(); // A window flying to a thumbnail lands there right away
     endPress(false);
     endWindowPress(false);
     setHoverWindow(nullptr);
@@ -1334,6 +1430,9 @@ void Expose::release() noexcept
         return;
 
     // Like build(), with nothing to show: the snapshots would otherwise stay until the next opening
+    commitDrop();
+    m_barAnim.pause();
+    m_barMoves.clear();
     m_addAnim.pause();
     m_addScreen = nullptr;
     m_addMoves.clear();
@@ -1603,91 +1702,6 @@ bool Expose::PointerMove() noexcept
     return onIt && !OverDock(pos);
 }
 
-void Expose::animateRemoval(Screen &screen, Thumb &thumb) noexcept
-{
-    m_removed.remove_if([](const auto &r){ return r->done; });
-
-    auto &r { m_removed.emplace_back(std::make_unique<Removed>()) };
-    const SkIRect &out { screen.output->rect() };
-    const SkScalar p { SkScalar(std::clamp(m_progress, 0.0, 1.0)) };
-    r->rect = thumb.rect.makeOffset(out.x(), out.y() - screen.barHeight * (1.f - p));
-
-    // Above everything of Exposé, clipped like the thumbnail
-    r->box.setPassive();
-    r->box.layout().setPositionType(YGPositionTypeAbsolute);
-    r->box.setParent(&GetScene()->expose);
-
-    r->fill.setPassive();
-    r->fill.layout().setPositionType(YGPositionTypeAbsolute);
-    r->fill.layout().setWidthPercent(100.f);
-    r->fill.layout().setHeightPercent(100.f);
-    r->fill.setParent(&r->box);
-
-    // What it showed, as laid out in it (fractions of it: they shrink with it)
-    const SkScalar w { std::max(1.f, thumb.rect.width()) }, h { std::max(1.f, thumb.rect.height()) };
-    const auto add = [&](AKImage &from)
-    {
-        if (!from.image())
-            return;
-
-        auto &l { from.layout() };
-        AKImage &img { r->images.emplace_back() };
-        img.setPassive();
-        img.setImage(from.image());
-        img.layout().setPositionType(YGPositionTypeAbsolute);
-        img.layout().positionPercent(YGEdgeLeft, 100.f * l.calculatedLeft() / w);
-        img.layout().positionPercent(YGEdgeTop, 100.f * l.calculatedTop() / h);
-        img.layout().setWidthPercent(100.f * l.calculatedWidth() / w);
-        img.layout().setHeightPercent(100.f * l.calculatedHeight() / h);
-        img.setParent(&r->box);
-    };
-
-    if (thumb.desktop.visible())
-        add(thumb.desktop);
-
-    for (auto &win : m_windows)
-    {
-        if (win->output != screen.output || win->workspace != thumb.workspace)
-            continue;
-
-        add(win->thumb);
-
-        // Their images are updated in place when they draw: these stay as they are, the next
-        // snapshots go to others
-        win->cache = std::make_unique<Snapshot::Cache>();
-    }
-
-    if (thumb.topbar.visible())
-        add(thumb.topbar);
-
-    Removed *raw { r.get() };
-    const auto step = [this, raw](Float64 t)
-    {
-        const SkScalar e { SkScalar(CZEase::OutCubic(t)) };
-        const SkScalar s { 1.f - 0.35f * e };
-        const SkRect &f { raw->rect };
-        const SkRect rect { SkRect::MakeXYWH(f.centerX() - f.width() * s * 0.5f, f.centerY() - f.height() * s * 0.5f,
-                                             f.width() * s, f.height() * s) };
-        raw->box.layout().setPosition(YGEdgeLeft, rect.x());
-        raw->box.layout().setPosition(YGEdgeTop, rect.y());
-        raw->box.layout().setWidth(std::max(1.f, rect.width()));
-        raw->box.layout().setHeight(std::max(1.f, rect.height()));
-        raw->box.setOpacity(1.f - e);
-
-        repaint();
-    };
-
-    r->anim.setDuration(RemoveMs);
-    r->anim.onUpdate.subscribe(this, [step](CZAnimation *a){ step(a->value()); });
-    r->anim.onFinish.subscribe(this, [raw, step](CZAnimation*){
-        step(1.0);
-        raw->box.setVisible(false); // Destroyed later (this may be a rendering thread)
-        raw->done = true;
-    });
-    step(0.0);
-    r->anim.start();
-}
-
 std::vector<Expose::Thumb*> Expose::shownThumbs(Screen &screen) noexcept
 {
     std::vector<Thumb*> list;
@@ -1706,6 +1720,23 @@ void Expose::placeThumb(Thumb &thumb, SkScalar x) noexcept
     thumb.frame.layout().setPosition(YGEdgeLeft, x - thumb.frame.thickness() - ThumbOutlineGap);
 }
 
+void Expose::placeThumbRect(Screen &screen, Thumb &thumb, const SkRect &rect) noexcept
+{
+    thumb.rect = rect;
+    thumb.box.layout().setPosition(YGEdgeLeft, rect.x());
+    thumb.box.layout().setPosition(YGEdgeTop, rect.y());
+    thumb.box.layout().setWidth(std::max(1.f, rect.width()));
+    thumb.box.layout().setHeight(std::max(1.f, rect.height()));
+
+    const SkScalar out { SkScalar(thumb.frame.thickness() + ThumbOutlineGap) };
+    thumb.frame.layout().setPosition(YGEdgeLeft, rect.x() - out);
+    thumb.frame.layout().setPosition(YGEdgeTop, rect.y() - out);
+    thumb.frame.layout().setWidth(rect.width() + 2 * out);
+    thumb.frame.layout().setHeight(rect.height() + 2 * out);
+
+    placeThumbWindows(screen, thumb, rect.width() / std::max(1.f, SkScalar(screen.output->rect().width())));
+}
+
 void Expose::dragTo(const SkPoint &pos) noexcept
 {
     Screen &screen { *m_pressScreen };
@@ -1716,8 +1747,9 @@ void Expose::dragTo(const SkPoint &pos) noexcept
         if (SkPoint::Distance(pos, m_pressPos) < DragThreshold)
             return;
 
-        // Picked up: above the others, no close button meanwhile
+        // Picked up: above the others, no close button meanwhile (the bar settled)
         m_dragging = true;
+        finishBarMoves();
         setHovered(screen, SIZE_MAX);
         dragged.frame.setParent(&screen.bar);
         dragged.box.setParent(&screen.bar);
@@ -1848,24 +1880,26 @@ void Expose::addDesktop(Screen &screen) noexcept
         return;
 
     // Created right away (the bar is rebuilt once it got there)
+    finishBarMoves();
     ws->addDesktop();
     m_addScreen = &screen;
     setHovered(screen, SIZE_MAX);
 
-    // The others make room: the same slots for one more, centered
+    // The others make room: the slots for one more, centered (smaller if they no longer fit, as the
+    // bar is rebuilt once it got there, see ThumbsLayout())
     const auto shown { shownThumbs(screen) };
-    const SkScalar barW { SkScalar(screen.output->rect().width()) };
-    const SkScalar w { screen.thumbWidth };
+    const SkRect out { SkRect::Make(screen.output->rect()) };
     const size_t n { shown.size() + 1 };
-    const SkScalar x0 { std::round((barW - (n * w + (n - 1) * ThumbGap)) * 0.5f) };
+    const auto [w, h, y] { ThumbsLayout(out, n) };
+    const SkScalar x0 { std::round((out.width() - (n * w + (n - 1) * ThumbGap)) * 0.5f) };
 
     m_addMoves.clear();
 
     for (size_t i = 0; i < shown.size(); i++)
-        m_addMoves.push_back({ shown[i], { shown[i]->rect.x(), x0 + i * (w + ThumbGap) } });
+        m_addMoves.push_back({ shown[i], { shown[i]->rect, SkRect::MakeXYWH(x0 + i * (w + ThumbGap), y, w, h) } });
 
     m_addFrom = screen.peekRect;
-    m_addTo = SkRect::MakeXYWH(x0 + shown.size() * (w + ThumbGap), BarPadding, w, screen.thumbHeight);
+    m_addTo = SkRect::MakeXYWH(x0 + shown.size() * (w + ThumbGap), y, w, h);
 
     // Above the plus button while it grows
     screen.peek.setParent(&screen.bar);
@@ -1884,8 +1918,8 @@ void Expose::addStep(Float64 t) noexcept
     Screen &screen { *m_addScreen };
     const SkScalar e { SkScalar(CZEase::InOutCubic(std::clamp(t, 0.0, 1.0))) };
 
-    for (auto &[thumb, x] : m_addMoves)
-        placeThumb(*thumb, x.first + (x.second - x.first) * e);
+    for (auto &[thumb, rect] : m_addMoves)
+        placeThumbRect(screen, *thumb, Lerp(rect.first, rect.second, e));
 
     const SkRect rect { Lerp(m_addFrom, m_addTo, e) };
     PlacePeek(screen.peek, screen.peekTopbar, rect, SkRect::Make(screen.output->rect()), screen.topbarFrom);
@@ -1952,19 +1986,33 @@ void Expose::dragWindowTo(const SkPoint &pos) noexcept
         if (SkPoint::Distance(pos, m_pressPos) < DragThreshold)
             return;
 
-        // Picked up: above everything of Exposé (the bar too), see-through
+        // Picked up: above everything of Exposé (the bar too)
         m_windowDragging = true;
         w.node.setParent(&GetScene()->expose);
-        w.node.setOpacity(DraggedOpacity);
         placeWindowOutline();
     }
 
+    // Its size in the layout (w.shown), shrinking to its size in the thumbnails as the pointer nears
+    // the bar (from DragShrinkReach below it, eased), as in macOS: what it'd look like dropped there
+    SkSize size { SkSize::Make(w.shown.width(), w.shown.height()) };
+
+    if (const Screen *own { screenOf(w.output) })
+    {
+        const SkIRect &o { w.output->rect() };
+        const SkScalar p { SkScalar(std::clamp(m_progress, 0.0, 1.0)) };
+        const SkScalar barBottom { o.y() + own->barHeight * p }; // See thumbAt()
+        const SkScalar reach { std::max(1.f, own->barHeight * DragShrinkReach) };
+        SkScalar t { std::clamp(1.f - (pos.y() - barBottom) / reach, 0.f, 1.f) };
+        t = t * t * (3.f - 2.f * t);
+        const SkScalar fit { own->thumbWidth / std::max(1.f, SkScalar(o.width())) }; // See layoutScreen()
+        size = SkSize::Make(size.width() + (w.from.width() * fit - size.width()) * t,
+                            size.height() + (w.from.height() * fit - size.height()) * t);
+    }
+
     // Following the pointer (where it was grabbed)
-    const SkRect &r { w.shown };
-    const SkRect rect { SkRect::MakeXYWH(pos.x() - m_windowGrab.x() * r.width(), pos.y() - m_windowGrab.y() * r.height(), r.width(), r.height()) };
-    const SkScalar s { rect.width() / std::max(1.f, w.from.width()) };
-    w.node.layout().setPosition(YGEdgeLeft, rect.x() - w.margins.left() * s);
-    w.node.layout().setPosition(YGEdgeTop, rect.y() - w.margins.top() * s);
+    m_dragRect = SkRect::MakeXYWH(pos.x() - m_windowGrab.x() * size.width(), pos.y() - m_windowGrab.y() * size.height(),
+                                  size.width(), size.height());
+    placeLoose(w, m_dragRect);
 
     // Over another desktop's thumbnail: outlined
     Screen *screen { nullptr };
@@ -1988,6 +2036,54 @@ void Expose::dragWindowTo(const SkPoint &pos) noexcept
     repaint();
 }
 
+void Expose::placeLoose(Window &w, const SkRect &rect) noexcept
+{
+    // Its shadow scaled with it (see apply())
+    const SkScalar s { rect.width() / std::max(1.f, w.from.width()) };
+    w.node.layout().setPosition(YGEdgeLeft, rect.x() - w.margins.left() * s);
+    w.node.layout().setPosition(YGEdgeTop, rect.y() - w.margins.top() * s);
+    w.node.layout().setWidth(std::max(1.f, rect.width() + (w.margins.left() + w.margins.right()) * s));
+    w.node.layout().setHeight(std::max(1.f, rect.height() + (w.margins.top() + w.margins.bottom()) * s));
+    w.node.opaqueRegion = Snapshot::OpaqueRegion(w.opaque,
+        SkRect::MakeXYWH(w.margins.left() * s, w.margins.top() * s, rect.width(), rect.height()));
+}
+
+void Expose::dropStep(Float64 t) noexcept
+{
+    if (!m_dropWindow)
+        return;
+
+    placeLoose(*m_dropWindow, Lerp(m_dropFrom, m_dropTo, SkScalar(CZEase::OutCubic(std::clamp(t, 0.0, 1.0)))));
+    repaint();
+}
+
+bool Expose::commitDrop() noexcept
+{
+    if (!m_dropWindow)
+        return false;
+
+    m_dropAnim.pause();
+
+    if (ToplevelRole *toplevel { m_dropWindow->toplevel.get() })
+        toplevel->desktopId = m_dropDesktopId;
+
+    m_dropWindow = nullptr;
+    return true;
+}
+
+void Expose::finishDrop() noexcept
+{
+    // Landed where the thumbnail shows it: moved there, shown by the thumbnail from now on
+    if (!commitDrop())
+        return;
+
+    build();
+    apply();
+
+    for (Surface *surface : GetSurfaces())
+        surface->view.syncVisibility();
+}
+
 void Expose::endWindowPress(bool released) noexcept
 {
     Window *w { m_pressWindow };
@@ -1999,8 +2095,6 @@ void Expose::endWindowPress(bool released) noexcept
 
     if (!w)
         return;
-
-    w->node.setOpacity(1.f);
 
     if (!released || !m_open)
     {
@@ -2019,12 +2113,28 @@ void Expose::endWindowPress(bool released) noexcept
         return;
     }
 
-    // Dropped on another desktop's thumbnail: moved there; otherwise back where it was (rebuilt)
+    // Dropped on another desktop's thumbnail: flies to where it'll be shown in it (the thumbnail
+    // places its windows as they are on the output, scaled: see placeThumbWindows()), then moves there
     Workspaces *ws { w->output->workspaces.get() };
+    Screen *screen { screenOf(w->output) };
 
-    if (drop && ws && w->toplevel)
-        w->toplevel->desktopId = ws->desktopId(drop->workspace);
+    if (drop && ws && screen && w->toplevel)
+    {
+        const SkIRect &o { w->output->rect() };
+        const SkScalar p { SkScalar(std::clamp(m_progress, 0.0, 1.0)) };
+        const SkPoint origin { o.x() + drop->rect.x(), o.y() - screen->barHeight * (1.f - p) + drop->rect.y() }; // See thumbAt()
+        const SkScalar fit { screen->thumbWidth / std::max(1.f, SkScalar(o.width())) };
+        m_dropWindow = w;
+        m_dropDesktopId = ws->desktopId(drop->workspace);
+        m_dropFrom = m_dragRect;
+        m_dropTo = SkRect::MakeXYWH(origin.x() + (w->from.x() - o.x()) * fit, origin.y() + (w->from.y() - o.y()) * fit,
+                                    w->from.width() * fit, w->from.height() * fit);
+        m_dropAnim.setDuration(DropMs);
+        m_dropAnim.reset();
+        return;
+    }
 
+    // Elsewhere: back where it was (rebuilt)
     build();
     apply();
 
@@ -2050,7 +2160,7 @@ Expose::Window *Expose::windowAt(const SkPoint &pos) noexcept
         const Window &w { **it };
         const Workspaces *ws { w.output->workspaces.get() };
 
-        if (!w.laidOut || !ws || w.workspace != ws->current())
+        if (!w.laidOut || !ws || w.workspace != ws->current() || &w == m_dropWindow)
             continue;
 
         // The window itself (not client-drawn shadows)
@@ -2147,9 +2257,6 @@ bool Expose::PointerButton(const CZPointerButtonEvent &e) noexcept
 
         const size_t index { s->hovered };
         x.setHovered(*s, SIZE_MAX);
-
-        if (index < s->thumbs.size())
-            x.animateRemoval(*s, *s->thumbs[index]);
 
         if (Workspaces *ws { Workspaces::Of(s->output) })
             ws->destroy(index, false);

@@ -134,6 +134,16 @@ void ToplevelRole::configureAvailableBounds() noexcept
     configureBounds(bounds);
 }
 
+SkIRect ToplevelRole::placeArea(const LOutput *output) const noexcept
+{
+    SkIRect area { SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size()) };
+
+    if (Tabs::Grouped(*this))
+        area.fTop += Tabs::TopBarSpace();
+
+    return area;
+}
+
 void ToplevelRole::configureMaximizedSize() noexcept
 {
     const auto &pending { pendingConfiguration() };
@@ -149,7 +159,7 @@ void ToplevelRole::configureMaximizedSize() noexcept
         return;
 
     // The available area holds the title bar too.
-    SkISize size { exclusiveOutput()->availableGeometry().size() };
+    SkISize size { placeArea(exclusiveOutput()).size() };
     size.fHeight = std::max(1, size.height() - pendingTitlebarHeight());
     configureSize(size);
 }
@@ -230,6 +240,11 @@ void ToplevelRole::unsetMaximizedRequest()
     if (fullscreenLocked())
         return;
 
+    // Maximized before joining a group: where it goes back to may have no room for the bar
+    if (LOutput *output { exclusiveOutput() }; output && Tabs::Grouped(*this))
+        if (const Int32 down { placeArea(output).y() - prevRect.y() }; down > 0 && prevRect.y() >= output->pos().y())
+            prevRect = SkIRect::MakeXYWH(prevRect.x(), prevRect.y() + down, prevRect.width(), std::max(1, prevRect.height() - down));
+
     LToplevelRole::unsetMaximizedRequest();
 }
 
@@ -298,7 +313,7 @@ void ToplevelRole::keepReachable(LOutput *output) noexcept
         return;
 
     const auto &state { pendingConfiguration().windowState };
-    const SkIRect avail { SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size()) };
+    const SkIRect avail { placeArea(output) };
 
     if (state.has(CZWinFullscreen))
     {
@@ -351,7 +366,7 @@ void ToplevelRole::leaveFullscreen(bool animated) noexcept
     // bar would push past the bottom).
     if (LOutput *output { exclusiveOutput() ? exclusiveOutput() : cursor()->output() })
     {
-        const SkIRect avail { SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size()) };
+        const SkIRect avail { placeArea(output) };
         const Int32 titlebar { pendingConfiguration().decorationMode == ServerSide ? SSDTheme::TitlebarHeight : 0 };
         SkISize size { prevRect.size() };
 
@@ -464,6 +479,7 @@ void ToplevelRole::unmaximizeInPlace() noexcept
     prevRect = SkIRect::MakePtSize(surface()->pos(), windowGeometry().size());
     configureSize(windowGeometry().size());
     configureState(pendingConfiguration().windowState & ~CZWinMaximized);
+    Tabs::SetBarSpace(*this, Tabs::TopBarSpace()); // Its group's bar stays under the top bar, if it has one
 }
 
 void ToplevelRole::placeMapped() noexcept
@@ -474,7 +490,7 @@ void ToplevelRole::placeMapped() noexcept
     if (!surf || !output)
         return;
 
-    const SkIRect avail { SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size()) };
+    const SkIRect avail { placeArea(output) };
 
     if (isFullscreen())
     {
@@ -621,6 +637,14 @@ void ToplevelRole::appIdChanged()
 void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
 {
     LToplevelRole::stateChanged(changes, prev);
+
+    // Louvre raised it and put it at the top of the available area
+    if (changes.has(StateChanged) && isMaximized() && !prev.windowState.has(CZWinMaximized) && exclusiveOutput() && Tabs::Grouped(*this))
+    {
+        surface()->setPos(placeArea(exclusiveOutput()).topLeft());
+        Tabs::RaiseShown(*this);
+    }
+
     updateDecorations();
 
     // (Un)fullscreened: its workspace, and the frame of its new size for the animation
@@ -674,7 +698,7 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
     // Decorations shown/hidden while maximized: keep the window (now with or without its title bar)
     // at the top of the available area.
     if (changes.has(DecorationModeChanged) && isMaximized() && !isFullscreen() && exclusiveOutput())
-        surface()->setPos(exclusiveOutput()->pos() + exclusiveOutput()->availableGeometry().topLeft());
+        surface()->setPos(placeArea(exclusiveOutput()).topLeft());
 
     // Activated (new, clicked, or asked by e.g. the dock): it also gets the keyboard focus, which
     // apps (e.g. Qt ones) treat as being the active window.

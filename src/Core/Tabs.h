@@ -18,8 +18,8 @@
  * 4 px, the shown one lighter.
  *
  * - Clicking a tab shows its window at the same place and size. The others are parked away (not
- *   drawn, no input), like windows of a workspace out of view. They're resized with the shown one, so
- *   they're ready at its size.
+ *   drawn, no input), like windows of a workspace out of view. They're resized and (un)maximized
+ *   with the shown one, so they're ready at its size. Maximized, the bar stays, above them.
  * - Dragging a tab along the bar reorders it: the others slide aside of where it would land.
  *   Dragging it out of the bar takes its window out of the group, under the pointer, still moving.
  *   Dragging the bar elsewhere moves the shown window, and the group with it.
@@ -56,6 +56,12 @@ public:
 
     /// Room a group placed at @p rect (global) leaves above its windows for its bar.
     static Int32 BarSpace(const SkIRect &rect, LOutput *output) noexcept;
+
+    /// The same at the top of the screen (snapped there, maximized).
+    static Int32 TopBarSpace() noexcept;
+
+    /// @p toplevel was raised: the shown window of its group goes back above it.
+    static void RaiseShown(ToplevelRole &toplevel) noexcept;
 
     /// The bar's room changed (e.g. the group was snapped at the top of the screen, or away from it).
     static void SetBarSpace(ToplevelRole &toplevel, Int32 space) noexcept;

@@ -834,8 +834,6 @@ void Workspaces::Place(const Evacuation &ev) noexcept
 
     Workspaces *ws { Of(target) };
     const UInt32 desktop { ws->defaultDesktop() };
-    const SkIRect avail { SkIRect::MakePtSize(target->pos() + target->availableGeometry().topLeft(), target->availableGeometry().size()) };
-
     for (const auto &w : ev.windows)
     {
         ToplevelRole *toplevel { w.toplevel.get() };
@@ -845,6 +843,7 @@ void Workspaces::Place(const Evacuation &ev) noexcept
 
         LSurface *surface { toplevel->surface() };
         toplevel->desktopId = desktop;
+        const SkIRect avail { toplevel->placeArea(target) };
 
         const bool fullscreen { toplevel->pendingConfiguration().windowState.has(CZWinFullscreen) };
         const bool maximized { toplevel->pendingConfiguration().windowState.has(CZWinMaximized) };

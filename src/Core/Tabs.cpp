@@ -312,7 +312,7 @@ static void Layout(Group &g) noexcept
     ToplevelRole *shown { g.shownWindow() };
     Bar &bar { g.bar };
 
-    if (!shown || !shown->surface() || shown->isMaximized() || shown->isFullscreen() || shown->isMinimized())
+    if (!shown || !shown->surface() || shown->isFullscreen() || shown->isMinimized())
     {
         bar.root.setVisible(false);
         return;
@@ -449,6 +449,37 @@ static void Layout(Group &g) noexcept
 
 /* --------------------------------- Groups --------------------------------- */
 
+static bool Maximized(const ToplevelRole &t) noexcept
+{
+    return t.pendingConfiguration().windowState.has(CZWinMaximized);
+}
+
+// Maximized or not, as the shown window of its group (its size is configured apart).
+static void SyncMaximized(ToplevelRole &t, ToplevelRole &shown) noexcept
+{
+    if (Maximized(t) == Maximized(shown))
+        return;
+
+    t.prevRect = shown.prevRect; // Where they go back to
+
+    if (Maximized(shown))
+    {
+        t.setExclusiveOutput(shown.exclusiveOutput());
+        t.configureState(t.pendingConfiguration().windowState | CZWinMaximized);
+    }
+    else
+        t.configureState(t.pendingConfiguration().windowState & ~CZWinMaximized);
+}
+
+// At its maximized place, with or without a bar above it.
+static void PlaceMaximized(ToplevelRole &t) noexcept
+{
+    if (t.surface() && t.exclusiveOutput())
+        t.surface()->setPos(t.placeArea(t.exclusiveOutput()).topLeft());
+
+    t.configureMaximizedSize();
+}
+
 static void Show(Group &g, size_t index, const SkIRect *place = nullptr) noexcept
 {
     if (index >= g.members.size())
@@ -463,7 +494,15 @@ static void Show(Group &g, size_t index, const SkIRect *place = nullptr) noexcep
     if (was && was != now && was->surface() && now->surface())
     {
         // At the same place and size (given when the shown one was just configured: its size is still the old one)
-        Place(*now, place ? *place : WindowRect(*was));
+        const SkIRect rect { place ? *place : WindowRect(*was) };
+        SyncMaximized(*now, *was);
+        Place(*now, rect);
+
+        if (Maximized(*now))
+            PlaceMaximized(*now); // The shown one may not be at its place yet
+        else if (now->isMaximized())
+            now->prevRect = SkIRect::MakePtSize(rect.topLeft(), now->pendingConfiguration().size); // Louvre puts it there
+
         now->desktopId = was->desktopId;
     }
 
@@ -500,7 +539,7 @@ static void Dissolve(Group &g) noexcept
     // The whole place again, for the shown one and those parked behind it
     SkIRect whole {};
 
-    if (shown && shown->surface() && !shown->isMaximized() && !shown->isFullscreen())
+    if (shown && shown->surface() && !Maximized(*shown) && !shown->isFullscreen())
     {
         const SkIRect rect { WindowRect(*shown) };
         whole = SkIRect::MakeXYWH(rect.x(), rect.y() - space, rect.width(), rect.height() + space - shown->titlebarHeight());
@@ -508,7 +547,9 @@ static void Dissolve(Group &g) noexcept
 
     for (ToplevelRole *m : members)
     {
-        if (!whole.isEmpty() && m->surface() && !m->isMaximized() && !m->isFullscreen())
+        if (Maximized(*m))
+            PlaceMaximized(*m);
+        else if (!whole.isEmpty() && m->surface() && !m->isFullscreen())
             Place(*m, SkIRect::MakeXYWH(whole.x(), whole.y(), whole.width(), whole.height() + m->pendingTitlebarHeight()));
 
         Repaint(*m);
@@ -605,15 +646,15 @@ void Tabs::Join(ToplevelRole &window, ToplevelRole &target) noexcept
 
     if (!g)
     {
-        // A maximized target keeps its place, free
-        if (target.isMaximized())
-            target.unmaximizeInPlace();
-
         // A new group: the bar takes the top of the target's place
         auto &fresh { St().groups.emplace_back(std::make_unique<Group>()) };
         g = fresh.get();
         g->members.emplace_back(&target);
         g->shown = 0;
+
+        // Maximized: it stays so, the bar takes the top of its place
+        if (Maximized(target))
+            PlaceMaximized(target);
 
         const SkIRect rect { WindowRect(target) };
         const SkIRect area { Area(OutputOfRect(rect)) };
@@ -661,7 +702,19 @@ Int32 Tabs::BarHeight() noexcept
 
 Int32 Tabs::BarSpace(const SkIRect &rect, LOutput *output) noexcept
 {
-    return rect.top() <= Area(output).top() ? BarGap + BarRoom : BarRoom;
+    return rect.top() <= Area(output).top() ? TopBarSpace() : BarRoom;
+}
+
+Int32 Tabs::TopBarSpace() noexcept
+{
+    return BarGap + BarRoom;
+}
+
+void Tabs::RaiseShown(ToplevelRole &toplevel) noexcept
+{
+    if (Group *g { GroupOf(&toplevel) })
+        if (ToplevelRole *shown { g->shownWindow() }; shown && shown != &toplevel && shown->surface())
+            shown->surface()->raise();
 }
 
 void Tabs::SetBarSpace(ToplevelRole &toplevel, Int32 space) noexcept
@@ -747,7 +800,7 @@ static void SyncSizes(Group &g) noexcept
 {
     ToplevelRole *shown { g.shownWindow() };
 
-    if (!shown || !shown->surface() || g.minimized || g.stillsPending || shown->isMinimized() || shown->isMaximized() || shown->isFullscreen())
+    if (!shown || !shown->surface() || g.minimized || g.stillsPending || shown->isMinimized() || shown->isFullscreen())
         return;
 
     // Still at an old size (e.g. just shown or snapped): once it takes the one it was given. While
@@ -761,9 +814,10 @@ static void SyncSizes(Group &g) noexcept
     {
         ToplevelRole *m { member.get() };
 
-        if (!m || m == shown || !m->surface() || m->isMaximized() || m->isFullscreen())
+        if (!m || m == shown || !m->surface() || m->isFullscreen())
             continue;
 
+        SyncMaximized(*m, *shown);
         const SkISize size { std::max(1, rect.width()), std::max(1, rect.height() - m->pendingTitlebarHeight()) };
 
         if (m->pendingConfiguration().size != size)
@@ -1721,7 +1775,16 @@ void Tabs::PointerMoved() noexcept
     const SkIRect place { shown ? WindowRect(*shown) : WindowRect(*t) };
     Leave(*t);
 
-    const Int32 w { place.width() };
+    Int32 w { place.width() };
+
+    // Of a maximized group: it gets back the size it had
+    if (Maximized(*t))
+    {
+        w = t->prevRect.width();
+        t->configureSize(t->prevRect.size());
+        t->configureState(t->pendingConfiguration().windowState & ~CZWinMaximized);
+    }
+
     t->surface()->setPos(SkIPoint::Make(Int32(pos.x()) - w / 2, Int32(pos.y()) - 14));
     Repaint(*t);
     Raise(*t);

@@ -44,6 +44,10 @@ public:
     /// configured, not fullscreen): what sizes sent to the client must leave room for.
     Int32 pendingTitlebarHeight() const noexcept;
 
+    /// Where it can go on @p output (global): the available area, less the room above it for the bar of
+    /// its group if it has one (see Tabs). Maximized, it fills it.
+    SkIRect placeArea(const LOutput *output) const noexcept;
+
     /// Un-maximizes it keeping its current position and size (e.g. to resize it from there).
     void unmaximizeInPlace() noexcept;
 

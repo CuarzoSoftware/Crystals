@@ -70,6 +70,7 @@ struct Saved
     bool wasZone[4] {};     // Filled from this zone (see Snapping::Fill()): it goes back to it
 
     bool shared { false };        // It filled the half until another window took one of its quarters
+    bool sharedWhole { false };   // It filled the whole area until another window took a side
 
     bool whole() const noexcept { return !left && !right && !top && !bottom; }
 };
@@ -319,8 +320,9 @@ static Grid GridFor(const ToplevelRole &toplevel, const Desk &desk) noexcept
     return grid;
 }
 
-// Whether no other window of its desktop (even a minimized or maximized one, it comes back) has the other quarter of its half.
-static bool OtherQuarterFree(const ToplevelRole &toplevel, const Saved &own) noexcept
+// Whether no other window of its desktop (even a minimized or maximized one, it comes back) has the other
+// quarter of its half, or anything of the other half (@p half).
+static bool RestFree(const ToplevelRole &toplevel, const Saved &own, bool half) noexcept
 {
     for (const auto &[other, p] : s->snapped)
     {
@@ -331,18 +333,26 @@ static bool OtherQuarterFree(const ToplevelRole &toplevel, const Saved &own) noe
         const bool left { filled ? p.wasZone[0] : p.left }, right { filled ? p.wasZone[1] : p.right };
         const bool top { filled ? p.wasZone[2] : p.top }, bottom { filled ? p.wasZone[3] : p.bottom };
 
-        if (((own.left && left) || (own.right && right)) && ((own.top && bottom) || (own.bottom && top)))
+        if (half ? (own.left && right) || (own.right && left)
+                 : ((own.left && left) || (own.right && right)) && ((own.top && bottom) || (own.bottom && top)))
             return false;
     }
 
     return true;
 }
 
+// Whether it's seen on that desktop, where it's snapped (or filling it).
+static bool SeenIn(const ToplevelRole &toplevel, const Saved &saved, const Desk &desk) noexcept
+{
+    return saved.output == desk.first && toplevel.desktopId == desk.second && toplevel.surface() && toplevel.surface()->mapped() &&
+           OutputOf(toplevel) == desk.first && !toplevel.putAway() && !toplevel.isMaximized() && !toplevel.isFullscreen() &&
+           !toplevel.pendingConfiguration().windowState.has(CZWinMaximized | CZWinFullscreen);
+}
+
 // Whether it's seen in its zone of that desktop, at the left or right side.
 static bool SeenAt(const ToplevelRole &toplevel, const Saved &saved, const Desk &desk, bool left) noexcept
 {
-    return saved.left == left && InGrid(toplevel, saved, desk) && !toplevel.putAway() && !toplevel.isMaximized() && !toplevel.isFullscreen() &&
-           !toplevel.pendingConfiguration().windowState.has(CZWinMaximized | CZWinFullscreen);
+    return !saved.whole() && saved.left == left && SeenIn(toplevel, saved, desk);
 }
 
 // Dropped on a half with a window in only one of its quarters: the other one.
@@ -510,9 +520,37 @@ static void PlaceSnapped(ToplevelRole &toplevel, LOutput *output, const SkIRect 
     toplevel.configureSize(place.width(), std::max(1, place.height() - toplevel.pendingTitlebarHeight()));
 }
 
-// @p toplevel was dropped on a quarter: those filling that half share it, they take the other quarter.
-static void ShareHalf(const ToplevelRole &toplevel, const Desk &desk, const bool (&zone)[4]) noexcept
+// To its zone from where it is, once it has the size for it.
+static void GoToZone(ToplevelRole &toplevel, const Saved &saved) noexcept
 {
+    const SkIRect rect { Part(saved.output, GridOf({ saved.output, toplevel.desktopId }), saved.left, saved.right, saved.top, saved.bottom) };
+
+    if (Tabs::Grouped(toplevel))
+        PlaceSnapped(toplevel, saved.output, rect, !toplevel.putAway());
+    else
+        toplevel.placeWithSize(rect.topLeft(), SkISize::Make(rect.width(), std::max(1, rect.height() - toplevel.pendingTitlebarHeight())));
+}
+
+// @p toplevel was dropped on that zone: the one filling the whole area (the one seen, if there are
+// several) takes the other half, and those filling only that half the other quarter.
+static void ShareRoom(const ToplevelRole &toplevel, const Desk &desk, const bool (&zone)[4]) noexcept
+{
+    ToplevelRole *filling { nullptr };
+
+    for (LSurface *surface : compositor()->surfaces())
+        if (auto *other { static_cast<ToplevelRole*>(surface->toplevel()) }; other && other != &toplevel && !Tiling::Tiled(*other))
+            if (const auto it { s->snapped.find(other) }; it != s->snapped.end() && it->second.whole() && SeenIn(*other, it->second, desk))
+                filling = other; // From the bottom up
+
+    if (filling)
+    {
+        Saved &saved { s->snapped[filling] };
+        saved.left = zone[1];
+        saved.right = zone[0];
+        saved.sharedWhole = true;
+        GoToZone(*filling, saved);
+    }
+
     if (!zone[2] && !zone[3])
         return;
 
@@ -524,16 +562,31 @@ static void ShareHalf(const ToplevelRole &toplevel, const Desk &desk, const bool
         saved.top = zone[3];
         saved.bottom = zone[2];
         saved.shared = true;
-        const SkIRect rect { Part(desk.first, GridOf(desk), saved.left, saved.right, saved.top, saved.bottom) };
-
-        if (Tabs::Grouped(*other))
-            PlaceSnapped(*other, desk.first, rect, true);
-        else
-            other->placeWithSize(rect.topLeft(), SkISize::Make(rect.width(), std::max(1, rect.height() - other->pendingTitlebarHeight())));
+        GoToZone(*other, saved);
     }
 }
 
-// Those that shared their half get it back once nobody is in the other quarter. Not in the middle of a
+// Whether what it shared is free again: then its zone is that one.
+static bool RegainZone(const ToplevelRole &toplevel, Saved &saved) noexcept
+{
+    bool regained { false };
+
+    if (saved.shared && (saved.top || saved.bottom) && RestFree(toplevel, saved, false))
+    {
+        saved.top = saved.bottom = saved.shared = false;
+        regained = true;
+    }
+
+    if (saved.sharedWhole && !saved.whole() && !saved.top && !saved.bottom && RestFree(toplevel, saved, true))
+    {
+        saved.left = saved.right = saved.sharedWhole = false;
+        regained = true;
+    }
+
+    return regained;
+}
+
+// Those that shared their half, or the whole area, get it back once nobody is in the rest. Not in the middle of a
 // move or resize: once it ends.
 static void Regain() noexcept
 {
@@ -548,21 +601,14 @@ static void Regain() noexcept
 
     for (auto &[toplevel, saved] : s->snapped)
     {
-        const Desk desk { saved.output, toplevel->desktopId };
-
         // Maximized or fullscreen: when it comes back (see RoomLeft())
-        if (!saved.shared || (!saved.top && !saved.bottom) || !OutputExists(saved.output) || !InGrid(*toplevel, saved, desk) ||
+        if (!OutputExists(saved.output) || !InGrid(*toplevel, saved, { saved.output, toplevel->desktopId }) ||
             toplevel->isMaximized() || toplevel->isFullscreen() ||
-            toplevel->pendingConfiguration().windowState.has(CZWinMaximized | CZWinFullscreen) || !OtherQuarterFree(*toplevel, saved))
+            toplevel->pendingConfiguration().windowState.has(CZWinMaximized | CZWinFullscreen))
             continue;
 
-        saved.top = saved.bottom = saved.shared = false;
-        const SkIRect rect { Part(saved.output, GridOf(desk), saved.left, saved.right, false, false) };
-
-        if (Tabs::Grouped(*toplevel))
-            PlaceSnapped(*toplevel, saved.output, rect, !toplevel->putAway());
-        else
-            toplevel->placeWithSize(rect.topLeft(), SkISize::Make(rect.width(), std::max(1, rect.height() - toplevel->pendingTitlebarHeight())));
+        if (RegainZone(*toplevel, saved))
+            GoToZone(*toplevel, saved);
     }
 }
 
@@ -749,7 +795,7 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
 
     Saved &saved { s->snapped[&toplevel] };
     std::fill(std::begin(saved.wasZone), std::end(saved.wasZone), false);
-    saved.shared = false;
+    saved.shared = saved.sharedWhole = false;
     saved.output = output;
 
     // Alone in the grid: its lines are in the middle again
@@ -757,7 +803,7 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
     {
         const Desk desk { DropDesk(output) };
         s->grids[desk] = GridFor(toplevel, desk);
-        ShareHalf(toplevel, desk, zone);
+        ShareRoom(toplevel, desk, zone);
     }
 
     saved.left = zone[0]; saved.right = zone[1]; saved.top = zone[2]; saved.bottom = zone[3];
@@ -859,16 +905,28 @@ void Snapping::Unfill(ToplevelRole &toplevel) noexcept
     shown.moveSession().stop();
     shown.resizeSession().stop();
 
-    if (std::any_of(std::begin(saved->wasZone), std::end(saved->wasZone), [](bool z) { return z; }))
+    const auto hasZone = [](const Saved &p) { return std::any_of(std::begin(p.wasZone), std::end(p.wasZone), [](bool z) { return z; }); };
+
+    // It shared the area with a window that left meanwhile: back where it was before all that
+    if (hasZone(*saved) && saved->sharedWhole)
+    {
+        Saved was { *saved };
+        was.left = was.wasZone[0]; was.right = was.wasZone[1]; was.top = was.wasZone[2]; was.bottom = was.wasZone[3];
+
+        if (RegainZone(shown, was) && was.whole())
+        {
+            std::fill(std::begin(saved->wasZone), std::end(saved->wasZone), false);
+            saved->shared = saved->sharedWhole = false;
+        }
+    }
+
+    if (hasZone(*saved))
     {
         saved->left = saved->wasZone[0]; saved->right = saved->wasZone[1]; saved->top = saved->wasZone[2]; saved->bottom = saved->wasZone[3];
         std::fill(std::begin(saved->wasZone), std::end(saved->wasZone), false);
         saved->output = output;
 
-        // Whoever was in the other quarter left meanwhile
-        if (saved->shared && OtherQuarterFree(shown, *saved))
-            saved->top = saved->bottom = saved->shared = false;
-
+        RegainZone(shown, *saved); // Whoever was in the other quarter left meanwhile
         PlaceSnapped(shown, output, Part(output, GridOf({ output, shown.desktopId }), saved->left, saved->right, saved->top, saved->bottom), true);
         return;
     }

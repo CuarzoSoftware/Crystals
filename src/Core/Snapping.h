@@ -30,6 +30,8 @@
  * A half is shared: when a window is dropped on one of its quarters, the one filling it takes the other
  * quarter, and gets the half back once the other window is closed or taken elsewhere (not if it's just
  * minimized). The other way around, one dropped on a half with a window in a quarter takes the free one.
+ * The whole area is shared the same way: when a window is dropped on a side or a corner, the window (or
+ * group) filling it takes the other half, until that side is left empty. Not one with the maximized state.
  *
  * Maximizing a group of tabs (see Tabs) fills the available area the same way, whatever the settings:
  * only the size changes, its windows don't get the maximized state. Asked again, it goes back.

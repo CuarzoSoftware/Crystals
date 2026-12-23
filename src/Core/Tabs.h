@@ -18,7 +18,8 @@
  * 4 px, the shown one lighter.
  *
  * - Clicking a tab shows its window at the same place and size. The others are parked away (not
- *   drawn, no input), like windows of a workspace out of view.
+ *   drawn, no input), like windows of a workspace out of view. They're resized with the shown one, so
+ *   they're ready at its size.
  * - Dragging a tab along the bar reorders it: the others slide aside of where it would land.
  *   Dragging it out of the bar takes its window out of the group, under the pointer, still moving.
  *   Dragging the bar elsewhere moves the shown window, and the group with it.
@@ -59,13 +60,16 @@ public:
     /// The bar's room changed (e.g. the group was snapped at the top of the screen, or away from it).
     static void SetBarSpace(ToplevelRole &toplevel, Int32 space) noexcept;
 
+    /// The smallest content size @p toplevel can be resized to: every window of its group fits in it.
+    static SkISize MinSize(const ToplevelRole &toplevel) noexcept;
+
     /// Parked away while not the shown window of its group (see ToplevelRole::rolePos()).
     static SkIPoint ParkOffset(const LSurface *surface) noexcept;
 
     /// Whether @p toplevel is a parked window of a group.
     static bool Parked(const ToplevelRole &toplevel) noexcept;
 
-    /// Its size, position, state or title changed: the bar follows.
+    /// Its size, position, state or title changed: the bar follows, and the parked windows get its size.
     static void Update(ToplevelRole &toplevel) noexcept;
 
     /// @p toplevel became the active window: shown if parked.

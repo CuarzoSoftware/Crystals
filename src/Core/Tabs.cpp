@@ -14,6 +14,7 @@
 #include <Louvre/Cursor/LCursor.h>
 #include <Louvre/Roles/LPopupRole.h>
 #include <Louvre/Roles/LToplevelMoveSession.h>
+#include <Louvre/Roles/LToplevelResizeSession.h>
 #include <Louvre/Seat/LSeat.h>
 #include <AK/AKTheme.h>
 #include <AK/Nodes/AKContainer.h>
@@ -672,6 +673,21 @@ void Tabs::SetBarSpace(ToplevelRole &toplevel, Int32 space) noexcept
     }
 }
 
+SkISize Tabs::MinSize(const ToplevelRole &toplevel) noexcept
+{
+    SkISize min { toplevel.minSize() };
+
+    if (const Group *g { GroupOf(&toplevel) })
+        for (const auto &member : g->members)
+            if (const ToplevelRole *m { member.get() })
+            {
+                min.fWidth = std::max(min.width(), m->minSize().width());
+                min.fHeight = std::max(min.height(), m->minSize().height() + m->titlebarHeight() - toplevel.titlebarHeight());
+            }
+
+    return min;
+}
+
 ToplevelRole *Tabs::DropTarget(ToplevelRole &moving, SkIRect *titlebar) noexcept
 {
     if (!Snapping::TabsEnabled())
@@ -725,10 +741,43 @@ static void CancelPress() noexcept;
 static void HideTip() noexcept;
 static void RestoreGroup(Group &g, ToplevelRole *front) noexcept;
 
+// The parked windows get the size of the shown one as it changes, not once shown: switching tabs
+// would show them at their old size until they redraw.
+static void SyncSizes(Group &g) noexcept
+{
+    ToplevelRole *shown { g.shownWindow() };
+
+    if (!shown || !shown->surface() || g.minimized || g.stillsPending || shown->isMinimized() || shown->isMaximized() || shown->isFullscreen())
+        return;
+
+    // Still at an old size (e.g. just shown or snapped): once it takes the one it was given. While
+    // resized by hand there's always a newer one: each size it takes
+    if (!shown->resizeSession().isActive() && shown->serial() != shown->pendingConfiguration().serial)
+        return;
+
+    const SkIRect rect { WindowRect(*shown) };
+
+    for (auto &member : g.members)
+    {
+        ToplevelRole *m { member.get() };
+
+        if (!m || m == shown || !m->surface() || m->isMaximized() || m->isFullscreen())
+            continue;
+
+        const SkISize size { std::max(1, rect.width()), std::max(1, rect.height() - m->pendingTitlebarHeight()) };
+
+        if (m->pendingConfiguration().size != size)
+            m->configureSize(size);
+    }
+}
+
 void Tabs::Update(ToplevelRole &toplevel) noexcept
 {
     if (Group *g { GroupOf(&toplevel) }; g && g->shownWindow() == &toplevel)
+    {
         Layout(*g);
+        SyncSizes(*g);
+    }
 }
 
 void Tabs::Activated(ToplevelRole *toplevel) noexcept

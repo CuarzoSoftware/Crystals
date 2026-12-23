@@ -63,7 +63,16 @@ ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params)
     });
 
     resizeSession().setOnBeforeUpdateCallback([](LToplevelResizeSession *session) {
-        session->setConstraints(Constraints(*session->toplevel()));
+        const auto &toplevel { static_cast<const ToplevelRole&>(*session->toplevel()) };
+        session->setConstraints(Constraints(toplevel));
+
+        // Never smaller than the client asks (nor the others of its group), nor than the decorations allow
+        SkISize min { Tabs::MinSize(toplevel) };
+
+        if (toplevel.ssd())
+            min = { std::max(min.width(), SSD::MinSize().width()), std::max(min.height(), SSD::MinSize().height()) };
+
+        session->setMinSize(min);
     });
 }
 

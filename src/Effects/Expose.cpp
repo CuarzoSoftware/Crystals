@@ -2,6 +2,7 @@
 #include <Effects/Snapshot.h>
 #include <Effects/ShowDesktop.h>
 #include <Effects/TopbarAutoHide.h>
+#include <Core/Tabs.h>
 #include <Core/Workspaces.h>
 #include <Core/Crystals.h>
 #include <Roles/ToplevelRole.h>
@@ -204,6 +205,9 @@ bool Expose::HidesSurface(const LSurface *surface) noexcept
     if (!toplevel)
         return false;
 
+    // The other tabs' dialogs too (see Tabs)
+    toplevel = Tabs::Shown(static_cast<const ToplevelRole&>(*toplevel));
+
     // Zooming into a workspace: it's current already, its windows hidden until the thumbnail fills
     // the screen. The one that was shown stays in the background meanwhile (e.g. a fullscreen
     // window, shown as is).
@@ -223,6 +227,15 @@ bool Expose::HidesSurface(const LSurface *surface) noexcept
     return false;
 }
 
+bool Expose::WantsFrames(const LSurface *surface) noexcept
+{
+    if (!HidesSurface(surface))
+        return false;
+
+    const LSurface *root { surface->parent() ? surface->topmostParent() : surface };
+    return !Tabs::Parked(static_cast<const ToplevelRole&>(*root->toplevel()));
+}
+
 /* ---------------------------------------- Building ---------------------------------------- */
 
 // The window as shown (title bar included), where it'd be if its workspace were shown.
@@ -230,7 +243,7 @@ static SkRect WindowRect(ToplevelRole &toplevel) noexcept
 {
     const LSurface *s { toplevel.surface() };
     const Int32 titlebar { toplevel.titlebarHeight() };
-    const SkIPoint pos { s->rolePos() - Workspaces::ParkOffset(s) };
+    const SkIPoint pos { s->rolePos() - Workspaces::ParkOffset(s) - Tabs::ParkOffset(s) };
     return SkRect::Make(SkIRect::MakeXYWH(pos.x(), pos.y() - titlebar, s->size().width(), s->size().height() + titlebar));
 }
 
@@ -266,6 +279,9 @@ void Expose::UpdateRects(Window &w) noexcept
         w.geometry = SkRect::MakeWH(w.from.width(), w.from.height());
     else
         w.geometry = SkRect::Make(geo);
+
+    // The bar of its tabs is part of it (over `from`)
+    w.geometry.fTop -= Tabs::BarAbove(toplevel);
 
     // Changed while shown (e.g. a client's shadow grows when it's activated, moving its geometry
     // within the surface): the window keeps its place in its slot, only the area around it changes.
@@ -307,7 +323,8 @@ void Expose::snapshot(Window &w) noexcept
             backdrop = &w.backdrop;
     }
 
-    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, backdrop, w.cache.get(), w.full ? 1.f : ThumbDetail) };
+    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, backdrop, w.cache.get(), w.full ? 1.f : ThumbDetail,
+                                    Tabs::BarAbove(*w.toplevel.get())) };
 
     if (!image)
         return;
@@ -401,6 +418,10 @@ void Expose::build() noexcept
             auto *toplevel { static_cast<ToplevelRole*>(s->toplevel()) };
 
             if (!toplevel || s->parent() || !s->mapped() || toplevel->putAway() || s->size().isEmpty())
+                continue;
+
+            // A group of tabs is one window: the shown one
+            if (Tabs::Parked(*toplevel))
                 continue;
 
             size_t index;
@@ -916,12 +937,20 @@ void Expose::layoutScreen(Screen &screen) noexcept
             {
                 shown.push_back(w.get());
                 from.push_back(w->from);
+
+                // With room for the bar of its tabs
+                if (w->geometry.top() < 0.f)
+                    from.back().fTop += w->geometry.top();
             }
 
         LayoutSlots(from, slots, area, WindowGap);
 
         for (size_t i = 0; i < shown.size(); i++)
-            shown[i]->slot = slots[i];
+        {
+            SkRect &slot { shown[i]->slot };
+            slot = slots[i];
+            slot.fTop += (shown[i]->from.top() - from[i].top()) * slot.height() / std::max(1.f, from[i].height());
+        }
     }
 }
 
@@ -1259,6 +1288,9 @@ void Expose::close(ToplevelRole *toplevel) noexcept
     // The chosen window: activated, on top, back where it was
     if (toplevel)
     {
+        // A hidden tab of a group (e.g. from the dock): the group goes back with it shown (rebuilt)
+        Tabs::Select(*toplevel);
+
         toplevel->surface()->raise();
         toplevel->configureState(toplevel->pendingConfiguration().windowState | CZWinActivated);
 
@@ -1403,7 +1435,7 @@ void Expose::ProcessPending(Output &output) noexcept
         e->repaint();
     }
 
-    bool moved { false };
+    bool moved { false }, resized { false };
 
     for (auto &w : e->m_windows)
     {
@@ -1413,6 +1445,7 @@ void Expose::ProcessPending(Output &output) noexcept
         const SkRect from { w->from }, slot { w->slot };
         const auto margins { w->margins };
         e->snapshot(*w);
+        resized |= from.width() != w->from.width() || from.height() != w->from.height();
         moved |= from != w->from || slot != w->slot ||
                  margins.left() != w->margins.left() || margins.top() != w->margins.top() ||
                  margins.right() != w->margins.right() || margins.bottom() != w->margins.bottom();
@@ -1422,6 +1455,14 @@ void Expose::ProcessPending(Output &output) noexcept
     // activated, it'd jump for a frame otherwise
     if (moved)
         e->apply();
+
+    // Another size (e.g. the last one of a group of tabs takes the place of its bar): it may not fit
+    // where it was among the others, laid out again on the next frame
+    if (resized && e->m_open && !e->m_pressWindow && !e->m_pressThumb && !e->m_dropWindow)
+    {
+        e->m_rebuildPending = true;
+        e->repaint();
+    }
 }
 
 void Expose::release() noexcept
@@ -2065,7 +2106,8 @@ bool Expose::commitDrop() noexcept
     m_dropAnim.pause();
 
     if (ToplevelRole *toplevel { m_dropWindow->toplevel.get() })
-        toplevel->desktopId = m_dropDesktopId;
+        for (ToplevelRole *member : Tabs::Members(*toplevel))
+            member->desktopId = m_dropDesktopId;
 
     m_dropWindow = nullptr;
     return true;
@@ -2294,7 +2336,8 @@ bool Expose::PointerButton(const CZPointerButtonEvent &e) noexcept
     if (x.m_hoverWindow && x.m_windowClose.visible() && x.m_windowCloseRect.contains(pos.x(), pos.y()))
     {
         if (ToplevelRole *toplevel { x.m_hoverWindow->toplevel.get() })
-            toplevel->close();
+            for (ToplevelRole *member : Tabs::Members(*toplevel)) // Its whole group
+                member->close();
 
         return true;
     }

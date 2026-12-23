@@ -16,6 +16,7 @@
 #include <Louvre/Seat/LOutput.h>
 #include <Louvre/LCompositor.h>
 #include <Core/Crystals.h>
+#include <Core/Tabs.h>
 #include <Core/Workspaces.h>
 #include <CZ/skia/core/SkColorFilter.h>
 #include <CZ/skia/effects/SkImageFilters.h>
@@ -87,6 +88,7 @@ namespace
             Mix(h, toplevel->titlebarHeight());
             Mix(h, Int64(toplevel->state().windowState.get()));
             Mix(h, Int64(std::hash<std::string>{}(toplevel->title())));
+            Mix(h, Int64(Tabs::BarSignature(*toplevel)));
         }
 
         MixSubsurfaces(h, surface);

@@ -4,6 +4,7 @@
 #include <Core/Types.h>
 #include <Core/Events/CZPointerButtonEvent.h>
 #include <CZ/skia/core/SkRect.h>
+#include <vector>
 
 /**
  * @brief Window tabs: a window dropped on another's title bar joins it, both sharing one place.
@@ -33,6 +34,8 @@
  *   no longer a group: that one is minimised to the dock.
  * - A title cut short shows whole under its tab once the pointer rests there.
  * - Activating a window of a group (the window switcher, the dock) shows its tab.
+ * - Exposé shows a group as one window: the shown one with the bar above it. It's moved to another
+ *   desktop, or closed, whole.
  * - Closing a window closes only its tab; with one tab left the bar goes away and the window takes
  *   the whole place again.
  */
@@ -53,6 +56,21 @@ public:
 
     /// Whether @p toplevel is in a group.
     static bool Grouped(const ToplevelRole &toplevel) noexcept;
+
+    /// Every window of @p toplevel's group, the shown one last. Only itself if it isn't in one.
+    static std::vector<ToplevelRole*> Members(ToplevelRole &toplevel) noexcept;
+
+    /// The window @p toplevel's group shows. Itself if it isn't in one.
+    static const ToplevelRole *Shown(const ToplevelRole &toplevel) noexcept;
+
+    /// Shows the tab of @p toplevel, and activates it. False if it's shown already, or not in a group.
+    static bool Select(ToplevelRole &toplevel) noexcept;
+
+    /// Room the bar takes now right above @p toplevel (its gap included): 0 without one.
+    static Int32 BarAbove(const ToplevelRole &toplevel) noexcept;
+
+    /// What the bar above @p toplevel shows, as a number: another one once it changes. 0 without one.
+    static UInt64 BarSignature(const ToplevelRole &toplevel) noexcept;
 
     /// The bar's height and its gap, above the shown window of a group that isn't snapped at the top of the screen.
     static Int32 BarHeight() noexcept;

@@ -35,6 +35,9 @@
  * window, dialogs and popups, live), only in the bar's thumbnails too. Meanwhile and a bar with a blurred background slides down
  * from the top with a thumbnail of each workspace (see Workspaces).
  *
+ * - A group of tabs (see Tabs) is a single window: its shown one with the tab bar above it. Dragged
+ *   to another desktop, or closed with its button, all its windows are.
+ *
  * - Opened by a three finger swipe up (following the fingers) or Ctrl+Super+Up.
  * - Closed by a swipe down, Ctrl+Super+Up/Down, Escape, or clicking: a window (activated), a
  *   workspace thumbnail or nowhere. A thumbnail grows from the bar until it fills the screen,
@@ -149,7 +152,8 @@ public:
     static bool HidesSurface(const LSurface *surface) noexcept;
 
     /// Whether frames of @p surface must keep being requested (its snapshot is redrawn).
-    static bool WantsFrames(const LSurface *surface) noexcept { return HidesSurface(surface); }
+    /// Not the hidden tabs of a group (see Tabs): nothing shows them.
+    static bool WantsFrames(const LSurface *surface) noexcept;
 
     /// Opens it if closed (or closing), closes it otherwise.
     static void Toggle() noexcept;

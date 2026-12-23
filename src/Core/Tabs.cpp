@@ -274,7 +274,11 @@ static void SyncFamily(ToplevelRole &t) noexcept
 
 static void Raise(ToplevelRole &t) noexcept
 {
-    t.activateRequest();
+    // Not closing Exposé onto it (e.g. it took the place of a tab closed there)
+    if (Expose::Active())
+        t.configureState(t.pendingConfiguration().windowState | CZWinActivated);
+    else
+        t.activateRequest();
 
     if (t.surface())
         t.surface()->raise();
@@ -535,6 +539,7 @@ static void Show(Group &g, size_t index, const SkIRect *place = nullptr) noexcep
 
     Raise(*now);
     Layout(g);
+    Expose::WindowsChanged(); // It shows this one instead
 }
 
 // One window left (or none): the group comes apart, the window takes the whole place again.
@@ -736,6 +741,62 @@ static Group *MinimizedGroupOf(const LSurface *surface) noexcept
 bool Tabs::Grouped(const ToplevelRole &toplevel) noexcept
 {
     return GroupOf(&toplevel) != nullptr;
+}
+
+std::vector<ToplevelRole*> Tabs::Members(ToplevelRole &toplevel) noexcept
+{
+    std::vector<ToplevelRole*> members;
+    Group *g { GroupOf(&toplevel) };
+
+    if (!g)
+        return { &toplevel };
+
+    for (auto &m : g->members)
+        if (m.get() && m.get() != g->shownWindow())
+            members.push_back(m.get());
+
+    if (g->shownWindow())
+        members.push_back(g->shownWindow());
+
+    return members;
+}
+
+const ToplevelRole *Tabs::Shown(const ToplevelRole &toplevel) noexcept
+{
+    const Group *g { GroupOf(&toplevel) };
+    return g ? g->shownWindow() : &toplevel;
+}
+
+bool Tabs::Select(ToplevelRole &toplevel) noexcept
+{
+    Group *g { GroupOf(&toplevel) };
+
+    if (!g || g->minimized || g->shownWindow() == &toplevel)
+        return false;
+
+    Show(*g, size_t(IndexOf(*g, &toplevel)));
+    return true;
+}
+
+Int32 Tabs::BarAbove(const ToplevelRole &toplevel) noexcept
+{
+    const Group *g { GroupOf(&toplevel) };
+    return g && g->shownWindow() == &toplevel && g->bar.root.visible() ? BarRoom : 0;
+}
+
+UInt64 Tabs::BarSignature(const ToplevelRole &toplevel) noexcept
+{
+    if (BarAbove(toplevel) == 0)
+        return 0;
+
+    const Group &g { *GroupOf(&toplevel) };
+    std::string shows { std::to_string(g.shown) };
+
+    for (auto &m : g.members)
+        if (m.get())
+            shows += '\n' + m.get()->appId() + '\t' + m.get()->title();
+
+    return std::hash<std::string>{}(shows) | 1;
 }
 
 bool Tabs::Parked(const ToplevelRole &toplevel) noexcept

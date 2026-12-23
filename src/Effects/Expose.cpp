@@ -2,6 +2,7 @@
 #include <Effects/Snapshot.h>
 #include <Effects/ShowDesktop.h>
 #include <Effects/TopbarAutoHide.h>
+#include <Core/Snapping.h>
 #include <Core/Tabs.h>
 #include <Core/Workspaces.h>
 #include <Core/Crystals.h>
@@ -2109,6 +2110,7 @@ bool Expose::commitDrop() noexcept
         for (ToplevelRole *member : Tabs::Members(*toplevel))
             member->desktopId = m_dropDesktopId;
 
+    Snapping::RoomLeft();
     m_dropWindow = nullptr;
     return true;
 }

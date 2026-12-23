@@ -28,7 +28,8 @@
  * snapped later takes its place in the grid as it is. Resized by another edge it's no longer snapped.
  *
  * A half is shared: when a window is dropped on one of its quarters, the one filling it takes the other
- * quarter. The other way around, one dropped on a half with a window in a quarter takes the free one.
+ * quarter, and gets the half back once the other window is closed or taken elsewhere (not if it's just
+ * minimized). The other way around, one dropped on a half with a window in a quarter takes the free one.
  *
  * Maximizing a group of tabs (see Tabs) fills the available area the same way, whatever the settings:
  * only the size changes, its windows don't get the maximized state. Asked again, it goes back.
@@ -48,6 +49,13 @@ public:
 
     /// Whether @p toplevel is snapped and a line of the grid is being moved (see above).
     static bool Resizing(ToplevelRole &toplevel) noexcept;
+
+    /// Something changed that may leave room for a window that shared its half (see above), e.g. another
+    /// one went to another workspace, or itself is no longer maximized.
+    static void RoomLeft() noexcept;
+
+    /// The whole place of @p toplevel if it's snapped (with the room for the bar of its group). Empty if not.
+    static SkIRect Cell(const ToplevelRole &toplevel) noexcept;
 
     /// Whether the group of @p toplevel fills the available area (maximized, or dragged to the top edge).
     static bool Filled(ToplevelRole &toplevel) noexcept;

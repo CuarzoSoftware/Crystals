@@ -606,6 +606,10 @@ static void Dissolve(Group &g, bool activate = true) noexcept
     if (shown && shown->surface() && !shown->isFullscreen())
         whole = SkIRect::MakeXYWH(rect.x(), rect.y() - space, rect.width(), rect.height() + space - shown->titlebarHeight());
 
+    // Snapped: its whole cell
+    if (const SkIRect cell { whole.isEmpty() ? SkIRect {} : Snapping::Cell(*shown) }; !cell.isEmpty())
+        whole = SkIRect::MakeXYWH(cell.x(), cell.y(), cell.width(), cell.height() - shown->pendingTitlebarHeight());
+
     for (ToplevelRole *m : members)
     {
         if (shown && m != shown)
@@ -764,10 +768,12 @@ void Tabs::Join(ToplevelRole &window, ToplevelRole &target) noexcept
         }
         else
         {
-            const SkIRect rect { WindowRect(target) };
+            // Snapped: the bar takes the top of its cell, never over the one above
+            const SkIRect cell { Snapping::Cell(target) };
+            const SkIRect rect { cell.isEmpty() ? WindowRect(target) : cell };
             const SkIRect area { Area(OutputOfRect(rect)) };
             g->space = BarSpace(rect, OutputOfRect(rect));
-            const Int32 down { rect.top() <= area.top() ? g->space : (rect.top() - BarRoom < area.top() ? area.top() + BarRoom - rect.top() : 0) };
+            const Int32 down { !cell.isEmpty() || rect.top() <= area.top() ? g->space : (rect.top() - BarRoom < area.top() ? area.top() + BarRoom - rect.top() : 0) };
 
             // Off the top of the screen it couldn't be grabbed: then the window gives up the room
             place = SkIRect::MakeXYWH(rect.x(), rect.y() + down, rect.width(), rect.height() - down);

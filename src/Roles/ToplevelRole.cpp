@@ -773,7 +773,10 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
     Tiling::Check(*this);
 
     if (changes.has(StateChanged) && (isFullscreen() != prev.windowState.has(CZWinFullscreen) || isMaximized() != prev.windowState.has(CZWinMaximized)))
+    {
         Tiling::LayoutAll();
+        Snapping::RoomLeft(); // Restored: whoever took a part of its half may be gone
+    }
 
     Tabs::Update(*this); // Its group's bar follows its size and state
 

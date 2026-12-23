@@ -69,6 +69,8 @@ struct Saved
     Int32 titlebar { 0 };   // The height its title bar added to that size
     bool wasZone[4] {};     // Filled from this zone (see Snapping::Fill()): it goes back to it
 
+    bool shared { false };        // It filled the half until another window took one of its quarters
+
     bool whole() const noexcept { return !left && !right && !top && !bottom; }
 };
 
@@ -91,6 +93,8 @@ struct State
     // A resize moving a line of the grid
     CZWeak<ToplevelRole> resizing;
     bool lineX { false }, lineY { false };
+
+    bool room { false }; // A window may have left room for those that shared theirs (see Regain())
 
     // A move in progress
     CZWeak<ToplevelRole> moving;
@@ -315,6 +319,25 @@ static Grid GridFor(const ToplevelRole &toplevel, const Desk &desk) noexcept
     return grid;
 }
 
+// Whether no other window of its desktop (even a minimized or maximized one, it comes back) has the other quarter of its half.
+static bool OtherQuarterFree(const ToplevelRole &toplevel, const Saved &own) noexcept
+{
+    for (const auto &[other, p] : s->snapped)
+    {
+        if (other == &toplevel || !other->surface() || p.output != own.output || other->desktopId != toplevel.desktopId || OutputOf(*other) != own.output)
+            continue;
+
+        const bool filled { p.whole() }; // Its zone is the one it goes back to
+        const bool left { filled ? p.wasZone[0] : p.left }, right { filled ? p.wasZone[1] : p.right };
+        const bool top { filled ? p.wasZone[2] : p.top }, bottom { filled ? p.wasZone[3] : p.bottom };
+
+        if (((own.left && left) || (own.right && right)) && ((own.top && bottom) || (own.bottom && top)))
+            return false;
+    }
+
+    return true;
+}
+
 // Whether it's seen in its zone of that desktop, at the left or right side.
 static bool SeenAt(const ToplevelRole &toplevel, const Saved &saved, const Desk &desk, bool left) noexcept
 {
@@ -500,6 +523,7 @@ static void ShareHalf(const ToplevelRole &toplevel, const Desk &desk, const bool
 
         saved.top = zone[3];
         saved.bottom = zone[2];
+        saved.shared = true;
         const SkIRect rect { Part(desk.first, GridOf(desk), saved.left, saved.right, saved.top, saved.bottom) };
 
         if (Tabs::Grouped(*other))
@@ -507,6 +531,62 @@ static void ShareHalf(const ToplevelRole &toplevel, const Desk &desk, const bool
         else
             other->placeWithSize(rect.topLeft(), SkISize::Make(rect.width(), std::max(1, rect.height() - other->pendingTitlebarHeight())));
     }
+}
+
+// Those that shared their half get it back once nobody is in the other quarter. Not in the middle of a
+// move or resize: once it ends.
+static void Regain() noexcept
+{
+    if (!s || !s->room || s->moving.get() || s->resizing.get())
+        return;
+
+    for (auto *session : seat()->toplevelResizeSessions())
+        if (session->isActive())
+            return;
+
+    s->room = false;
+
+    for (auto &[toplevel, saved] : s->snapped)
+    {
+        const Desk desk { saved.output, toplevel->desktopId };
+
+        // Maximized or fullscreen: when it comes back (see RoomLeft())
+        if (!saved.shared || (!saved.top && !saved.bottom) || !OutputExists(saved.output) || !InGrid(*toplevel, saved, desk) ||
+            toplevel->isMaximized() || toplevel->isFullscreen() ||
+            toplevel->pendingConfiguration().windowState.has(CZWinMaximized | CZWinFullscreen) || !OtherQuarterFree(*toplevel, saved))
+            continue;
+
+        saved.top = saved.bottom = saved.shared = false;
+        const SkIRect rect { Part(saved.output, GridOf(desk), saved.left, saved.right, false, false) };
+
+        if (Tabs::Grouped(*toplevel))
+            PlaceSnapped(*toplevel, saved.output, rect, !toplevel->putAway());
+        else
+            toplevel->placeWithSize(rect.topLeft(), SkISize::Make(rect.width(), std::max(1, rect.height() - toplevel->pendingTitlebarHeight())));
+    }
+}
+
+void Snapping::RoomLeft() noexcept
+{
+    if (!s || s->room || s->snapped.empty())
+        return;
+
+    s->room = true;
+    CZTimer::OneShot(0, [](CZTimer *) { Regain(); });
+}
+
+SkIRect Snapping::Cell(const ToplevelRole &toplevel) noexcept
+{
+    if (!s || !toplevel.surface())
+        return {};
+
+    const auto it { s->snapped.find(const_cast<ToplevelRole*>(&toplevel)) };
+
+    if (it == s->snapped.end() || !OutputExists(it->second.output) || OutputOf(toplevel) != it->second.output)
+        return {};
+
+    const Saved &p { it->second };
+    return Part(p.output, GridOf({ p.output, toplevel.desktopId }), p.left, p.right, p.top, p.bottom);
 }
 
 // The settings changed (e.g. the margins): the snapped windows take their place again.
@@ -669,6 +749,7 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
 
     Saved &saved { s->snapped[&toplevel] };
     std::fill(std::begin(saved.wasZone), std::end(saved.wasZone), false);
+    saved.shared = false;
     saved.output = output;
 
     // Alone in the grid: its lines are in the middle again
@@ -783,6 +864,11 @@ void Snapping::Unfill(ToplevelRole &toplevel) noexcept
         saved->left = saved->wasZone[0]; saved->right = saved->wasZone[1]; saved->top = saved->wasZone[2]; saved->bottom = saved->wasZone[3];
         std::fill(std::begin(saved->wasZone), std::end(saved->wasZone), false);
         saved->output = output;
+
+        // Whoever was in the other quarter left meanwhile
+        if (saved->shared && OtherQuarterFree(shown, *saved))
+            saved->top = saved->bottom = saved->shared = false;
+
         PlaceSnapped(shown, output, Part(output, GridOf({ output, shown.desktopId }), saved->left, saved->right, saved->top, saved->bottom), true);
         return;
     }
@@ -862,7 +948,10 @@ void Snapping::PointerMoved() noexcept
         for (auto *session : seat()->toplevelResizeSessions())
             if (auto *toplevel { static_cast<ToplevelRole*>(session->toplevel()) }; session->isActive())
                 if (const auto it { s->snapped.find(toplevel) }; it != s->snapped.end() && !ResizeBegins(*toplevel, it->second))
+                {
                     s->snapped.erase(it);
+                    RoomLeft();
+                }
 
     if (ToplevelRole *resizing { s->resizing.get() })
     {
@@ -900,6 +989,8 @@ void Snapping::PointerMoved() noexcept
     {
         s->moving.reset();
         HidePreview();
+        s->room = false;
+        RoomLeft();
         return;
     }
 
@@ -916,7 +1007,7 @@ void Snapping::PointerMoved() noexcept
 
 void Snapping::PointerButton(const CZPointerButtonEvent &e) noexcept
 {
-    if (!s || e.pressed || e.button != BTN_LEFT || (!s->moving.get() && !s->resizing.get()))
+    if (!s || e.pressed || e.button != BTN_LEFT || (!s->moving.get() && !s->resizing.get() && !s->room))
         return;
 
     // Once the release was handled: the session is stopped by then
@@ -925,10 +1016,15 @@ void Snapping::PointerButton(const CZPointerButtonEvent &e) noexcept
             return;
 
         if (ToplevelRole *moving { s->moving.get() }; moving && !moving->moveSession().isActive())
+        {
             MoveEnded(*moving);
+            s->room = true;
+        }
 
         if (ToplevelRole *resizing { s->resizing.get() }; resizing && !resizing->resizeSession().isActive())
             ResizeEnded(*resizing);
+
+        Regain();
     });
 }
 
@@ -937,13 +1033,17 @@ void Snapping::Removed(ToplevelRole &toplevel) noexcept
     if (!s)
         return;
 
-    s->snapped.erase(&toplevel);
+    const bool snapped { s->snapped.erase(&toplevel) > 0 };
 
     if (s->moving.get() == &toplevel)
     {
         s->moving.reset();
         HidePreview();
+        s->room = false;
+        RoomLeft();
     }
+    else if (snapped)
+        RoomLeft();
 }
 
 bool Snapping::TabsEnabled() noexcept

@@ -25,7 +25,8 @@
  * - Minimising any window of a group minimises them all. The group waits as a pile in the middle
  *   of the menu bar: its icons (three at most), how many windows, and on hover their pictures as
  *   they were. A click brings them all back, a click on a picture with that window shown. So does
- *   bringing any of them back another way (the dock, the window switcher).
+ *   bringing any of them back another way (the dock, the window switcher). It hides with the menu bar
+ *   over fullscreen windows (see TopbarAutoHide), and goes with the windows if its screen is unplugged.
  * - A title cut short shows whole under its tab once the pointer rests there.
  * - Activating a window of a group (the window switcher, the dock) shows its tab.
  * - Closing a window closes only its tab; with one tab left the bar goes away and the window takes
@@ -81,6 +82,16 @@ public:
 
     /// @p toplevel was minimised or brought back: the rest of its group goes with it.
     static void MinimizedChanged(ToplevelRole &toplevel) noexcept;
+
+    /// @p output is going away, its windows go to @p target: so do the piles of its groups. Only
+    /// compared, never used.
+    static void OutputUnplugged(const LOutput *output, const LOutput *target) noexcept;
+
+    /// The outputs, their available areas or their top bars (see TopbarAutoHide) changed: the piles follow.
+    static void OutputsChanged() noexcept;
+
+    /// Whether the pictures of a pile are open on @p output.
+    static bool PileOpen(const LOutput *output) noexcept;
 
     /// The pictures of the groups about to be minimised (from Output::paintGL(): needs its GL context).
     static void ProcessPending(Output &output) noexcept;

@@ -335,6 +335,7 @@ void Output::availableGeometryChanged()
     // Once settled too (see Workspaces::EnsureReachable())
     Workspaces::ScheduleReachable();
     Tiling::LayoutAll(); // The tiles share the new area
+    Tabs::OutputsChanged(); // The piles of minimised groups stay in the middle of the menu bar
 
     // Applying an output configuration: once done (outputs may still move)
     if (Configuring)

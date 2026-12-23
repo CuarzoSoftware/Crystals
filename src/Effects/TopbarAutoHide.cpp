@@ -13,6 +13,7 @@
 #include <Louvre/Roles/LPopupRole.h>
 #include <Core/CZEase.h>
 #include <Core/Workspaces.h>
+#include <Core/Tabs.h>
 #include <Roles/LayerRole.h>
 #include <Effects/SurfaceBlurManager.h>
 #include <Scene/Scene.h>
@@ -84,7 +85,12 @@ Int32 TopbarAutoHide::TopbarOffset(const LLayerRole &layerRole) noexcept
     if (!IsTopbar(layerRole))
         return 0;
 
-    const TopbarAutoHide *autoHide { AutoHideOf(layerRole.exclusiveOutput()) };
+    return BarsOffset(layerRole.exclusiveOutput());
+}
+
+Int32 TopbarAutoHide::BarsOffset(const LOutput *output) noexcept
+{
+    const TopbarAutoHide *autoHide { AutoHideOf(output) };
 
     if (!autoHide || !autoHide->m_fullscreen.get())
         return 0;
@@ -262,9 +268,10 @@ void TopbarAutoHide::update() noexcept
     {
         m_revealTimer.stop();
 
-        // Kept while the cursor is over the bars or the title bar, or one of their menus is open.
+        // Kept while the cursor is over the bars or the title bar, or one of their menus (or the
+        // pictures of a minimised group, see Tabs) is open.
         const Int32 zone { topbarsHeight() + (fullscreen->ssd() ? SSDTheme::TitlebarHeight : 0) };
-        const bool keep { topbarMenuOpen() || SSD::ButtonPressed() || (onOutput && y < SkScalar(zone)) };
+        const bool keep { topbarMenuOpen() || Tabs::PileOpen(&m_output) || SSD::ButtonPressed() || (onOutput && y < SkScalar(zone)) };
 
         if (!keep)
             setShown(false);
@@ -474,4 +481,6 @@ void TopbarAutoHide::applyProgress() noexcept
         fullscreen->updateDecorations();
 
     m_output.repaint();
+
+    Tabs::OutputsChanged(); // The piles of minimised groups are in the bars
 }

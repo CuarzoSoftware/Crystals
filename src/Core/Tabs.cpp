@@ -2,13 +2,17 @@
 #include <Core/Crystals.h>
 #include <Core/Snapping.h>
 #include <Decorations/SSDTheme.h>
+#include <Effects/Expose.h>
+#include <Effects/ShowDesktop.h>
 #include <Effects/Snapshot.h>
+#include <Effects/TopbarAutoHide.h>
 #include <Roles/Surface.h>
 #include <Roles/ToplevelRole.h>
 #include <Scene/Scene.h>
 #include <Seat/Output.h>
 #include <Louvre/Louvre.h>
 #include <Louvre/Cursor/LCursor.h>
+#include <Louvre/Roles/LPopupRole.h>
 #include <Louvre/Roles/LToplevelMoveSession.h>
 #include <Louvre/Seat/LSeat.h>
 #include <AK/AKTheme.h>
@@ -124,7 +128,7 @@ struct Group
     // Minimised as one (see MinimizeGroup())
     bool stillsPending { false };   // Its windows' pictures are taken in the next paint, then it's minimised
     bool minimized { false };
-    LOutput *output { nullptr };
+    std::string output;             // The name of the one its pile is on (they come and go, see SessionState)
     std::vector<Still> stills;      // One per member
     std::unique_ptr<Pile> pile;
     std::chrono::steady_clock::time_point quietUntil {}; // Just restored: its windows' activations don't switch tabs
@@ -768,57 +772,96 @@ void Tabs::SettingsChanged() noexcept
         Dissolve(*s->groups.back());
 }
 
-// What of a bar is at a point: the topmost window or bar there wins.
-static Press HitAt(SkIPoint p) noexcept
+// Popups (menus, tooltips) are above everything of ours (see Scene)
+static bool OverPopup(SkIPoint p) noexcept
 {
-    if (!s || s->groups.empty())
-        return {};
+    const LSurface *surface { seat()->surfaceAt(p) };
+    return surface && (surface->popup() || surface->isSubchildOf(LSurface::Popup));
+}
 
-    for (auto L = compositor()->layers().rbegin(); L != compositor()->layers().rend(); L++)
-        for (auto S = L->rbegin(); S != L->rend(); S++)
+// The part of @p g's bar at a point of it.
+static Press PartAt(Group &g, SkIPoint p) noexcept
+{
+    Press press;
+    press.group = &g;
+    const Int32 bx { p.x() - g.bar.rect.x() }, by { p.y() - g.bar.rect.y() };
+    const SkIRect buttons { ButtonsRect() };
+
+    if (buttons.contains(bx, by))
+    {
+        if (bx < buttons.left() + AKTheme::WindowButtonSize.width())
+            press.part = Press::Close;
+        else if (bx >= buttons.right() - AKTheme::WindowButtonSize.width())
+            press.part = Press::Minimize;
+        else
+            press.part = Press::ButtonsPart;
+    }
+    else if (by >= Inset && bx >= g.bar.x0 && bx < g.bar.rect.width() - Inset)
+    {
+        press.part = Press::TabPart;
+        press.tab = std::clamp(Int32((bx - g.bar.x0) / g.bar.tabW), 0, Int32(g.members.size()) - 1);
+    }
+    else
+        press.part = Press::BarPart;
+
+    return press;
+}
+
+// Walks a window tree top-down (its child windows above it, see SSD::HitAt()). Returns true once
+// decided: @p press set (its bar), or empty (@p owner, which has the surface at the point, or a
+// window's decorations are there).
+static bool HitTree(LSurface *root, const LSurface *owner, SkIPoint p, Press &press) noexcept
+{
+    if (!root->mapped())
+        return false;
+
+    if (auto *t { static_cast<ToplevelRole*>(root->toplevel()) })
+    {
+        if (t->isMinimized())
+            return false;
+
+        const auto &children { t->childToplevels() };
+
+        for (auto it = children.rbegin(); it != children.rend(); it++)
+            if (HitTree((*it)->surface(), owner, p, press))
+                return true;
+
+        if (!Tabs::Parked(*t) && static_cast<Surface*>(root)->view.visible())
         {
-            LSurface *surface { *S };
-
-            if (surface->parent() || !surface->mapped() || !surface->toplevel() || !static_cast<Surface*>(surface)->view.visible())
-                continue;
-
-            auto *t { static_cast<ToplevelRole*>(surface->toplevel()) };
-
-            if (Tabs::Parked(*t))
-                continue;
-
             if (Group *g { GroupOf(t) }; g && g->bar.root.visible() && g->bar.rect.contains(p.x(), p.y()))
             {
-                Press press;
-                press.group = g;
-                const Int32 bx { p.x() - g->bar.rect.x() }, by { p.y() - g->bar.rect.y() };
-                const SkIRect buttons { ButtonsRect() };
-
-                if (buttons.contains(bx, by))
-                {
-                    if (bx < buttons.left() + AKTheme::WindowButtonSize.width())
-                        press.part = Press::Close;
-                    else if (bx >= buttons.right() - AKTheme::WindowButtonSize.width())
-                        press.part = Press::Minimize;
-                    else
-                        press.part = Press::ButtonsPart;
-                }
-                else if (by >= Inset && bx >= g->bar.x0 && bx < g->bar.rect.width() - Inset)
-                {
-                    press.part = Press::TabPart;
-                    press.tab = std::clamp(Int32((bx - g->bar.x0) / g->bar.tabW), 0, Int32(g->members.size()) - 1);
-                }
-                else
-                    press.part = Press::BarPart;
-
-                return press;
+                press = PartAt(*g, p);
+                return true;
             }
 
             if (WindowRect(*t).contains(p.x(), p.y()))
-                return {};
+                return true;
         }
+    }
 
-    return {};
+    return owner == root;
+}
+
+// What of a bar is at a point: the topmost surface, window or bar there wins.
+static Press HitAt(SkIPoint p) noexcept
+{
+    Press press;
+
+    // Exposé and Show Desktop show the windows elsewhere
+    if (!s || s->groups.empty() || Expose::Active() || ShowDesktop::Active() || OverPopup(p))
+        return press;
+
+    const LSurface *owner { seat()->surfaceAt(p) };
+
+    while (owner && owner->subsurface() && owner->parent())
+        owner = owner->parent();
+
+    for (auto L = compositor()->layers().rbegin(); L != compositor()->layers().rend(); L++)
+        for (auto S = L->rbegin(); S != L->rend(); S++)
+            if (!(*S)->parent() && HitTree(*S, owner, p, press))
+                return press;
+
+    return press;
 }
 
 
@@ -897,7 +940,19 @@ static void BuildPile(Group &g) noexcept
         }
 }
 
-// The piles of each screen side by side in the middle of its menu bar.
+// The screen its pile is on: the first one if it's not there.
+static LOutput *PileOutput(const Group &g) noexcept
+{
+    const auto &outputs { compositor()->outputs() };
+
+    for (LOutput *output : outputs)
+        if (output->name() == g.output)
+            return output;
+
+    return outputs.empty() ? nullptr : outputs.front();
+}
+
+// The piles of each screen side by side in the middle of its menu bar, hidden and revealed with it.
 static void LayoutPiles() noexcept
 {
     if (!s)
@@ -909,7 +964,7 @@ static void LayoutPiles() noexcept
         Int32 total { 0 };
 
         for (auto &g : s->groups)
-            if (g->pile && (g->output == output || (!g->output && output == compositor()->outputs().front())))
+            if (g->pile && PileOutput(*g) == output)
                 groups.push_back(g.get());
 
         const auto widthOf = [](Group &g) {
@@ -926,11 +981,22 @@ static void LayoutPiles() noexcept
         total -= PileGap;
         const Int32 barH { MenuBarHeight(output) };
         Int32 x { output->pos().x() + (output->size().width() - total) / 2 };
-        const Int32 y { output->pos().y() };
+        const Int32 up { TopbarAutoHide::BarsOffset(output) };
+        const Int32 y { output->pos().y() - up };
+        const bool shown { up < barH };
 
         for (Group *g : groups)
         {
             Pile &pile { *g->pile };
+            pile.root.setVisible(shown);
+
+            if (!shown)
+            {
+                pile.rect = pile.popRect = {};
+                ShowPop(pile, false);
+                continue;
+            }
+
             const Int32 w { widthOf(*g) };
             const Int32 n { Int32(pile.icons.size()) };
             pile.rect = SkIRect::MakeXYWH(x - 4, y, w + 8, barH);
@@ -991,6 +1057,33 @@ static void LayoutPiles() noexcept
     }
 }
 
+void Tabs::OutputUnplugged(const LOutput *output, const LOutput *target) noexcept
+{
+    if (!s || !output || !target)
+        return;
+
+    for (auto &g : s->groups)
+        if (g->output == output->name())
+            g->output = target->name();
+
+    LayoutPiles();
+}
+
+void Tabs::OutputsChanged() noexcept
+{
+    LayoutPiles();
+}
+
+bool Tabs::PileOpen(const LOutput *output) noexcept
+{
+    if (s)
+        for (auto &g : s->groups)
+            if (g->pile && g->pile->open && PileOutput(*g) == output)
+                return true;
+
+    return false;
+}
+
 static Group *Known(Group *g) noexcept
 {
     if (s)
@@ -1009,7 +1102,9 @@ static void MinimizeGroup(Group &g) noexcept
         return;
 
     g.stillsPending = true;
-    g.output = OutputOfRect(g.bar.rect);
+
+    if (const LOutput *output { OutputOfRect(g.bar.rect) })
+        g.output = output->name();
 
     for (LOutput *output : compositor()->outputs())
         output->repaint();
@@ -1328,20 +1423,27 @@ static void HoverButtons(Group *g) noexcept
 static void Hover(SkIPoint p) noexcept
 {
     // A pile's pictures drop while the pointer is on it or on them (and on the way between)
+    const bool popup { OverPopup(p) };
+
     for (auto &g : s->groups)
         if (g->pile)
         {
             Pile &pile { *g->pile };
-            bool on { pile.rect.contains(p.x(), p.y()) };
+            bool on { !popup && pile.rect.contains(p.x(), p.y()) };
 
-            if (!on && pile.open)
+            if (!on && !popup && pile.open)
             {
                 SkIRect reach { pile.popRect };
                 reach.fTop = pile.rect.bottom();
                 on = reach.contains(p.x(), p.y());
             }
 
+            const bool closing { pile.open && !on };
             ShowPop(pile, on);
+
+            // The top bars revealed over a fullscreen window stayed for it
+            if (closing)
+                TopbarAutoHide::UpdateAll();
         }
 
     const Press hit { HitAt(p) };
@@ -1368,6 +1470,9 @@ static void Hover(SkIPoint p) noexcept
 static Press PileAt(SkIPoint p) noexcept
 {
     Press press;
+
+    if (OverPopup(p))
+        return press;
 
     for (auto &g : s->groups)
     {

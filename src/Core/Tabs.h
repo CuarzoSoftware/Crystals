@@ -9,7 +9,7 @@
 /**
  * @brief Window tabs: a window dropped on another's title bar joins it, both sharing one place.
  *
- * On unless `Tabs=false` in windows.conf (see Snapping). Only a drop makes tabs: while moving a
+ * Off unless `Tabs=true` in windows.conf (see Snapping). Only a drop makes tabs: while moving a
  * window, the title bar of the window under the pointer is outlined; letting go there groups them.
  *
  * A group shows one window at a time, its tabs on a bar above it in the menu bar's material: 34 px,

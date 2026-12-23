@@ -14,7 +14,7 @@
  *   moving a window means that half, within 64 px of a corner (along the edge) that quarter.
  * - MenuBarFill (true by default): touching the top edge (the menu bar) means the whole available area.
  * - AltTiling (true by default): holding Alt while moving a window means the half under the pointer.
- * - Margins (false by default): 8 px around and between snapped windows.
+ * - Margins (true by default): 8 px around and between snapped windows.
  * - Tabs (true by default): see Tabs.
  *
  * Only outer edges snap (an edge shared with another output is crossed as before), and the

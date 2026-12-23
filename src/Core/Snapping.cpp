@@ -56,7 +56,7 @@ namespace
 {
 struct Settings
 {
-    bool edgeTiling { true }, menuBarFill { true }, altTiling { true }, margins { false }, tabs { true };
+    bool edgeTiling { true }, menuBarFill { true }, altTiling { true }, margins { true }, tabs { false };
 };
 
 // Where a window was before it was snapped.

@@ -22,6 +22,9 @@
  * of where the window would land fades in under it. Letting go there snaps it; a snapped window
  * dragged away gets back the size it had before, under the pointer at the same spot of its title bar.
  *
+ * Maximizing a group of tabs (see Tabs) fills the available area the same way, whatever the settings:
+ * only the size changes, its windows don't get the maximized state. Asked again, it goes back.
+ *
  * Windows tiled automatically (see Tiling) are left to it. Fixed size ones (e.g. dialogs) don't snap,
  * nor become tabs.
  */
@@ -34,6 +37,28 @@ public:
 
     /// Whether windows can be grouped as tabs (the Tabs key).
     static bool TabsEnabled() noexcept;
+
+    /// Whether the group of @p toplevel fills the available area (maximized, or dragged to the top edge).
+    static bool Filled(ToplevelRole &toplevel) noexcept;
+
+    /**
+     * @brief Makes the group of @p toplevel fill the available area of the output it's on.
+     * @param back Where it goes back to (position, size of the content), its current place if nullptr.
+     */
+    static void Fill(ToplevelRole &toplevel, const SkIRect *back = nullptr) noexcept;
+
+    /// The group of @p toplevel, filling the area, goes back where it was.
+    static void Unfill(ToplevelRole &toplevel) noexcept;
+
+    /// Where the filled group of @p toplevel goes back to, as in Fill(). Empty if it isn't filled.
+    static SkIRect FilledFrom(ToplevelRole &toplevel) noexcept;
+
+    /// If @p toplevel is the shown window of a filled group, it fills @p output's current area. Otherwise false.
+    static bool KeepFilled(ToplevelRole &toplevel, LOutput *output) noexcept;
+
+    /// @p now takes the place of @p was, another window of its group: it's snapped the same.
+    /// @p both: @p was keeps its place too (the group comes apart).
+    static void TakesPlace(ToplevelRole &was, ToplevelRole &now, bool both = false) noexcept;
 
     /// The cursor moved: a move of a window is noticed, and where it would land is shown.
     static void PointerMoved() noexcept;

@@ -63,6 +63,11 @@ struct Saved
     SkISize size {};        // Its content (window geometry)
     LOutput *output { nullptr };
     bool left { false }, right { false }, top { false }, bottom { false }; // Its zone (none: the whole area)
+    SkIPoint pos {};        // Where it was
+    Int32 titlebar { 0 };   // The height its title bar added to that size
+    bool wasZone[4] {};     // Filled from this zone (see Snapping::Fill()): it goes back to it
+
+    bool whole() const noexcept { return !left && !right && !top && !bottom; }
 };
 
 struct State
@@ -74,6 +79,7 @@ struct State
     // A move in progress
     CZWeak<ToplevelRole> moving;
     SkPoint moveStart {};
+    SkIPoint movedFrom {};      // The window's position then (before it was snapped, if it was)
     bool restored { false };    // Dragged away: back to its size
     LOutput *targetOutput { nullptr };
     SkIRect target {};          // Empty: none
@@ -318,6 +324,7 @@ static void Restore(ToplevelRole &toplevel, LToplevelMoveSession &session) noexc
         return;
 
     const SkISize was { it->second.size };
+    s->movedFrom = it->second.pos;
     s->snapped.erase(it);
 
     const SkPoint pointer { cursor()->pos() };
@@ -380,8 +387,8 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
         return;
     }
 
-    // A group moved freely: its bar right above its window
-    if (rect.isEmpty() && Tabs::Grouped(toplevel))
+    // A group moved freely (not just clicked where it's snapped): its bar right above its window
+    if (rect.isEmpty() && Tabs::Grouped(toplevel) && !s->snapped.count(&toplevel))
         Tabs::SetBarSpace(toplevel, Tabs::BarHeight());
 
     if (rect.isEmpty() || !toplevel.surface() || toplevel.isMaximized() || toplevel.isFullscreen())
@@ -389,12 +396,177 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
 
     // The size it had before, kept when it goes from one zone to another
     if (!s->snapped.count(&toplevel))
+    {
         s->snapped[&toplevel].size = SkISize::Make(toplevel.windowGeometry().width(), toplevel.windowGeometry().height());
+        s->snapped[&toplevel].pos = s->movedFrom;
+        s->snapped[&toplevel].titlebar = toplevel.pendingTitlebarHeight();
+    }
 
     Saved &saved { s->snapped[&toplevel] };
+    std::fill(std::begin(saved.wasZone), std::end(saved.wasZone), false);
     saved.output = output;
     saved.left = zone[0]; saved.right = zone[1]; saved.top = zone[2]; saved.bottom = zone[3];
     PlaceSnapped(toplevel, output, rect);
+}
+
+/* --------------------------------- Filled groups --------------------------------- */
+
+// The saved place of the shown window of the group of @p toplevel, if the group fills the area.
+static Saved *FilledPlace(ToplevelRole &toplevel) noexcept
+{
+    if (!s || s->snapped.empty() || !Tabs::Grouped(toplevel))
+        return nullptr;
+
+    const auto it { s->snapped.find(Tabs::Members(toplevel).back()) };
+    return it != s->snapped.end() && it->second.whole() ? &it->second : nullptr;
+}
+
+// The output most of the window is on.
+static LOutput *OutputOf(const ToplevelRole &toplevel) noexcept
+{
+    const SkIRect rect { SkIRect::MakePtSize(toplevel.surface()->pos(), toplevel.windowGeometry().size()) };
+    LOutput *output { nullptr };
+    Int64 best { 0 };
+
+    for (LOutput *o : compositor()->outputs())
+        if (SkIRect part; part.intersect(o->rect(), rect) && Int64(part.width()) * part.height() > best)
+        {
+            best = Int64(part.width()) * part.height();
+            output = o;
+        }
+
+    return output ? output : cursor()->output();
+}
+
+bool Snapping::Filled(ToplevelRole &toplevel) noexcept
+{
+    return FilledPlace(toplevel) != nullptr;
+}
+
+SkIRect Snapping::FilledFrom(ToplevelRole &toplevel) noexcept
+{
+    const Saved *saved { FilledPlace(toplevel) };
+    return saved ? SkIRect::MakePtSize(saved->pos, saved->size) : SkIRect {};
+}
+
+void Snapping::Fill(ToplevelRole &toplevel, const SkIRect *back) noexcept
+{
+    ToplevelRole &shown { *Tabs::Members(toplevel).back() };
+
+    if (!s || !shown.surface() || !Tabs::Grouped(shown))
+        return;
+
+    LOutput *output { OutputOf(shown) };
+
+    if (!output)
+        return;
+
+    shown.moveSession().stop();
+    shown.resizeSession().stop();
+
+    const auto [it, fresh] { s->snapped.try_emplace(&shown) };
+    Saved &saved { it->second };
+
+    if (fresh || back)
+    {
+        saved.pos = back ? back->topLeft() : shown.surface()->pos();
+        saved.size = back ? back->size() : shown.windowGeometry().size();
+        saved.titlebar = shown.pendingTitlebarHeight();
+    }
+    else if (!saved.whole())
+    {
+        // From half or a quarter of the screen: back to it
+        const bool zone[4] { saved.left, saved.right, saved.top, saved.bottom };
+        std::copy(std::begin(zone), std::end(zone), std::begin(saved.wasZone));
+    }
+
+    saved.left = saved.right = saved.top = saved.bottom = false;
+    saved.output = output;
+    PlaceSnapped(shown, output, Part(output, false, false, false, false));
+}
+
+void Snapping::Unfill(ToplevelRole &toplevel) noexcept
+{
+    Saved *saved { FilledPlace(toplevel) };
+    ToplevelRole &shown { *Tabs::Members(toplevel).back() };
+
+    if (!saved || !shown.surface())
+        return;
+
+    LOutput *output { OutputOf(shown) };
+
+    if (!output)
+        return;
+
+    shown.moveSession().stop();
+    shown.resizeSession().stop();
+
+    if (std::any_of(std::begin(saved->wasZone), std::end(saved->wasZone), [](bool z) { return z; }))
+    {
+        saved->left = saved->wasZone[0]; saved->right = saved->wasZone[1]; saved->top = saved->wasZone[2]; saved->bottom = saved->wasZone[3];
+        std::fill(std::begin(saved->wasZone), std::end(saved->wasZone), false);
+        saved->output = output;
+        PlaceSnapped(shown, output, Part(output, saved->left, saved->right, saved->top, saved->bottom));
+        Tiling::LayoutAll();
+        return;
+    }
+
+    // Inside the area, its bar and title bar too
+    const SkIRect avail { shown.placeArea(output) };
+    const Int32 titlebar { shown.pendingTitlebarHeight() };
+    SkIPoint pos { saved->pos };
+    SkISize size { saved->size };
+    s->snapped.erase(&shown);
+
+    if (size.isEmpty())
+        size = SkISize::Make(avail.width() * 2 / 3, avail.height() * 2 / 3);
+
+    size = SkISize::Make(std::min(size.width(), avail.width()), std::max(1, std::min(size.height(), avail.height() - titlebar)));
+
+    // On another output: centered
+    if (!SkIRect::Intersects(SkIRect::MakePtSize(pos, size), avail))
+        pos = SkIPoint::Make(avail.x() + (avail.width() - size.width()) / 2, avail.y() + (avail.height() - size.height() - titlebar) / 2);
+
+    pos.fX = std::clamp(pos.x(), avail.x(), std::max(avail.x(), avail.right() - size.width()));
+    pos.fY = std::clamp(pos.y(), avail.y(), std::max(avail.y(), avail.bottom() - size.height() - titlebar));
+    shown.surface()->setPos(pos);
+    shown.configureSize(size);
+    Tabs::SetBarSpace(shown, Tabs::BarHeight());
+    Tiling::LayoutAll(); // Back in its tile, if it has one
+}
+
+bool Snapping::KeepFilled(ToplevelRole &toplevel, LOutput *output) noexcept
+{
+    Saved *saved { FilledPlace(toplevel) };
+
+    if (!saved || !output || !toplevel.surface() || Tabs::Shown(toplevel) != &toplevel)
+        return false;
+
+    saved->output = output;
+    PlaceSnapped(toplevel, output, Part(output, false, false, false, false));
+    return true;
+}
+
+void Snapping::TakesPlace(ToplevelRole &was, ToplevelRole &now, bool both) noexcept
+{
+    if (!s || &was == &now)
+        return;
+
+    s->snapped.erase(&now);
+    const auto it { s->snapped.find(&was) };
+
+    if (it == s->snapped.end())
+        return;
+
+    // The same whole size, title bar included (@p was may be gone, its own is unknown by then)
+    Saved saved { it->second };
+    saved.size.fHeight = std::max(1, saved.size.height() + saved.titlebar - now.pendingTitlebarHeight());
+    saved.titlebar = now.pendingTitlebarHeight();
+
+    if (!both)
+        s->snapped.erase(it);
+
+    s->snapped[&now] = saved;
 }
 
 void Snapping::PointerMoved() noexcept
@@ -407,6 +579,11 @@ void Snapping::PointerMoved() noexcept
         if (session->isActive())
             s->snapped.erase(static_cast<ToplevelRole*>(session->toplevel()));
 
+    // A filled group tiled automatically is dragged: back to its tile, or where it's dropped
+    for (auto *session : seat()->toplevelMoveSessions())
+        if (auto *toplevel { static_cast<ToplevelRole*>(session->toplevel()) }; session->isActive() && s->snapped.count(toplevel) && Tiling::Tiled(*toplevel))
+            s->snapped.erase(toplevel);
+
     // A move began (not of a window tiled automatically)
     if (!s->moving.get())
         for (auto *session : seat()->toplevelMoveSessions())
@@ -414,6 +591,7 @@ void Snapping::PointerMoved() noexcept
             {
                 s->moving = toplevel;
                 s->moveStart = cursor()->pos();
+                s->movedFrom = toplevel->surface() ? toplevel->surface()->pos() : SkIPoint {};
                 s->restored = false;
             }
 

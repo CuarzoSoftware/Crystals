@@ -1,4 +1,5 @@
 #include <Core/Workspaces.h>
+#include <Core/Snapping.h>
 #include <Core/ShellBus.h>
 #include <Core/CZTimer.h>
 #include <Core/Crystals.h>
@@ -875,7 +876,7 @@ void Workspaces::Place(const Evacuation &ev) noexcept
             surface->setPos(avail.topLeft());
             toplevel->configureMaximizedSize();
         }
-        else
+        else if (!Snapping::KeepFilled(*toplevel, target)) // A group filling the screen: this one instead
         {
             if (fit != size)
                 toplevel->configureSize(fit);

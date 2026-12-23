@@ -79,8 +79,8 @@ ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params)
 ToplevelRole::~ToplevelRole()
 {
     Tiling::Removed(*this);
-    Snapping::Removed(*this);
     Tabs::Removed(*this);
+    Snapping::Removed(*this); // After its group, snapped the same without it
     Workspaces::Removed(*this);
     m_ssd.reset();
 
@@ -241,10 +241,13 @@ void ToplevelRole::unsetMaximizedRequest()
     if (fullscreenLocked())
         return;
 
-    // Maximized before joining a group: where it goes back to may have no room for the bar
-    if (LOutput *output { exclusiveOutput() }; output && Tabs::Grouped(*this))
-        if (const Int32 down { placeArea(output).y() - prevRect.y() }; down > 0 && prevRect.y() >= output->pos().y())
-            prevRect = SkIRect::MakeXYWH(prevRect.x(), prevRect.y() + down, prevRect.width(), std::max(1, prevRect.height() - down));
+    // Its group, never itself (see setMaximizedRequest())
+    if (Tabs::Grouped(*this))
+    {
+        Snapping::Unfill(*this);
+        configureState(pendingConfiguration().windowState); // The client expects an answer
+        return;
+    }
 
     LToplevelRole::unsetMaximizedRequest();
 }
@@ -274,6 +277,19 @@ void ToplevelRole::setMaximizedRequest()
     if (fullscreenLocked())
         return;
 
+    // In a group: the group fills the available area, its windows don't get the state. They can't
+    // tell, so theirs is always a request to maximize (e.g. their own button): again, it goes back
+    if (Tabs::Grouped(*this))
+    {
+        if (Snapping::Filled(*this))
+            Snapping::Unfill(*this);
+        else
+            Snapping::Fill(*this);
+
+        configureState(pendingConfiguration().windowState); // The client expects an answer
+        return;
+    }
+
     LToplevelRole::setMaximizedRequest();
     configureMaximizedSize();
 }
@@ -289,9 +305,16 @@ void ToplevelRole::setFullscreenRequest(LOutput *preferredOutput)
     if (pendingConfiguration().windowState.has(CZWinFullscreen) || !output)
         return;
 
+    // Out of its group, which stays: later it goes back where the group was, on its own
+    const SkIRect back { Tabs::TakeOut(*this) };
+
     // Snapshot first (as it is), then into its own workspace
     FullscreenAnimation::Begin(*this, true, output);
     LToplevelRole::setFullscreenRequest(output);
+
+    if (!back.isEmpty())
+        prevRect = back;
+
     Workspaces::Sync(*this);
 }
 
@@ -346,6 +369,10 @@ void ToplevelRole::keepReachable(LOutput *output) noexcept
         configureMaximizedSize();
         return;
     }
+
+    // Its group fills the area: the new one
+    if (Snapping::KeepFilled(*this, output))
+        return;
 
     // The size it's about to have if a configuration is on its way (e.g. leaving fullscreen while the
     // top bar comes back: its current size is still the fullscreen one, fitting that would replace
@@ -495,7 +522,6 @@ void ToplevelRole::unmaximizeInPlace() noexcept
     prevRect = SkIRect::MakePtSize(surface()->pos(), windowGeometry().size());
     configureSize(windowGeometry().size());
     configureState(pendingConfiguration().windowState & ~CZWinMaximized);
-    Tabs::SetBarSpace(*this, Tabs::TopBarSpace()); // Its group's bar stays under the top bar, if it has one
 }
 
 void ToplevelRole::placeMapped() noexcept
@@ -656,7 +682,7 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
 {
     LToplevelRole::stateChanged(changes, prev);
 
-    // Louvre raised it and put it at the top of the available area
+    // Maximized just before joining a group, applied after: Louvre raised it and put it at the top of the available area
     if (changes.has(StateChanged) && isMaximized() && !prev.windowState.has(CZWinMaximized) && exclusiveOutput() && Tabs::Grouped(*this))
     {
         surface()->setPos(placeArea(exclusiveOutput()).topLeft());

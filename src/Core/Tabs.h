@@ -19,8 +19,14 @@
  * 4 px, the shown one lighter.
  *
  * - Clicking a tab shows its window at the same place and size. The others are parked away (not
- *   drawn, no input), like windows of a workspace out of view. They're resized and (un)maximized
- *   with the shown one, so they're ready at its size. Maximized, the bar stays, above them.
+ *   drawn, no input), like windows of a workspace out of view. They're resized with the shown one,
+ *   so they're ready at its size.
+ * - Maximizing any window of a group makes the group fill the available area, the bar above its
+ *   windows: like dragging it to the top of the screen, they don't get the maximized state, only
+ *   the size (see Snapping::Fill()). Maximizing again takes it back. A maximized window that gets
+ *   tabs loses the state and fills the area this way.
+ * - A window asking to be fullscreen leaves its group (see TakeOut()), the group stays. Out of
+ *   fullscreen it's a window on its own, where the group was.
  * - Dragging a tab along the bar reorders it: the others slide aside of where it would land.
  *   Dragging it out of the bar takes its window out of the group, under the pointer, still moving.
  *   Dragging the bar elsewhere moves the shown window, and the group with it.
@@ -54,6 +60,13 @@ public:
     /// @p window was dropped on @p target's title bar: it joins @p target's group (made if needed).
     static void Join(ToplevelRole &window, ToplevelRole &target) noexcept;
 
+    /**
+     * @brief Takes @p toplevel out of its group, to go fullscreen: it stays at the group's place (also
+     *        a parked one), and the active window if it was.
+     * @return Where to put it later: the position, and the size of its content. Empty if it wasn't in a group.
+     */
+    static SkIRect TakeOut(ToplevelRole &toplevel) noexcept;
+
     /// Whether @p toplevel is in a group.
     static bool Grouped(const ToplevelRole &toplevel) noexcept;
 
@@ -78,7 +91,7 @@ public:
     /// Room a group placed at @p rect (global) leaves above its windows for its bar.
     static Int32 BarSpace(const SkIRect &rect, LOutput *output) noexcept;
 
-    /// The same at the top of the screen (snapped there, maximized).
+    /// The same at the top of the screen (snapped there, or filling it).
     static Int32 TopBarSpace() noexcept;
 
     /// @p toplevel was raised: the shown window of its group goes back above it.

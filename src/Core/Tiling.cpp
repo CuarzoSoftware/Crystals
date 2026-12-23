@@ -1,4 +1,5 @@
 #include <Core/Tiling.h>
+#include <Core/Snapping.h>
 #include <Core/Crystals.h>
 #include <Core/Log.h>
 #include <Core/Workspaces.h>
@@ -297,10 +298,10 @@ static void Place(Node *node, const SkIRect &rect, Int32 gap) noexcept
 
     ToplevelRole *toplevel { node->window.get() };
 
-    // Left alone while maximized or fullscreen, or while the user holds it
+    // Left alone while maximized (its group filling the area) or fullscreen, or while the user holds it
     if (!toplevel || !toplevel->surface() || toplevel == s->moving.get() ||
         toplevel->pendingConfiguration().windowState.has(CZWinMaximized | CZWinFullscreen) ||
-        toplevel->isMaximized() || toplevel->isFullscreen())
+        toplevel->isMaximized() || toplevel->isFullscreen() || Snapping::Filled(*toplevel))
         return;
 
     // The surface position is the top-left of the whole window, title bar included (see ToplevelRole)

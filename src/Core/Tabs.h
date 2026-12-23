@@ -11,11 +11,10 @@
  * On unless `Tabs=false` in windows.conf (see Snapping). Only a drop makes tabs: while moving a
  * window, the title bar of the window under the pointer is outlined; letting go there groups them.
  *
- * A group shows one window at a time, its tabs on a bar rising out of that window's top in the title
- * bar's colour: 34 px, its top corners round (18 px), and when it is snapped at the top of the screen,
- * 6 px under the menu bar with concave shoulders (18 px) where it meets a neighbour. Inside, an even
- * inset of 6 px; the tabs share the width, the shown one lighter; at the end, close acts on the
- * shown window and minimise on the whole group.
+ * A group shows one window at a time, its tabs on a bar above it in the menu bar's material: 34 px,
+ * its four corners round as the windows', 4 px apart from the window (and from the menu bar, when snapped at
+ * the top of the screen). Inside, an even inset of 4 px; the tabs share the width, the shown one
+ * lighter; at the end, close acts on the shown window and minimise on the whole group.
  *
  * - Clicking a tab shows its window at the same place and size. The others are parked away (not
  *   drawn, no input), like windows of a workspace out of view.
@@ -49,7 +48,7 @@ public:
     /// Whether @p toplevel is in a group.
     static bool Grouped(const ToplevelRole &toplevel) noexcept;
 
-    /// The bar's height, above the shown window of a group that isn't snapped at the top of the screen.
+    /// The bar's height and its gap, above the shown window of a group that isn't snapped at the top of the screen.
     static Int32 BarHeight() noexcept;
 
     /// Room a group placed at @p rect (global) leaves above its windows for its bar.

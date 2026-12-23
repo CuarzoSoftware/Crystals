@@ -11,6 +11,7 @@
 #include <Louvre/Cursor/LCursor.h>
 #include <Louvre/Roles/LToplevelMoveSession.h>
 #include <Louvre/Seat/LSeat.h>
+#include <AK/AKTheme.h>
 #include <AK/Nodes/AKContainer.h>
 #include <AK/Nodes/AKImage.h>
 #include <AK/Effects/AKBackgroundBlurEffect.h>
@@ -30,14 +31,14 @@
 #include <memory>
 #include <vector>
 
-// The bar (logical px), as on the design board (Window tabs, approved 2026-12-22).
-static constexpr Int32 BarH { 34 };        // Inset + tab
-static constexpr Int32 TopGap { 6 };            // Under the menu bar, when snapped at the top
-static constexpr Int32 Inset { 6 };             // Top, left and right, around the tabs
-static constexpr Int32 TabHeight { BarH - Inset };
-static constexpr Int32 CornerRadius { 18 };     // The bar's top corners
-static constexpr Int32 ShoulderRadius { 18 };   // Where it meets a neighbour
-static constexpr Int32 ShownRadius { CornerRadius - Inset }; // The shown tab's top corners, concentric
+// The bar (logical px): a rounded strip on its own, apart from the window under it
+static constexpr Int32 Inset { 4 };             // Around the tabs
+static constexpr Int32 TabHeight { 26 };
+static constexpr Int32 BarH { TabHeight + Inset * 2 };
+static constexpr Int32 BarGap { 4 };            // Between the bar and its window, and under the menu bar when snapped at the top
+static constexpr Int32 BarRoom { BarH + BarGap }; // What it takes above its window
+static constexpr Int32 CornerRadius { AKTheme::WindowBorderRadius }; // The bar's, as the windows'
+static constexpr Int32 ShownRadius { CornerRadius - Inset }; // The tabs', concentric
 static constexpr Int32 TabPadding { 10 };
 static constexpr Int32 IconSize { 20 };           // The dock's
 static constexpr Int32 TitleSize { 13 };          // The menu bar's text size
@@ -75,7 +76,7 @@ struct Tab
 {
     Tab(AKNode *parent) noexcept : box(YGFlexDirectionRow, false, parent) {}
     AKContainer box;
-    AKRoundSolidColor back { CZAdaptiveColor(SK_ColorTRANSPARENT), CZBorderRadius::MakeTB(ShownRadius, 0), &box };
+    AKRoundSolidColor back { CZAdaptiveColor(SK_ColorTRANSPARENT), CZBorderRadius(ShownRadius), &box };
     AKImage icon { &box };
     AKText title { "", &box };
     AKSolidColor line { CZAdaptiveColor(SK_ColorTRANSPARENT), &box };
@@ -87,13 +88,12 @@ struct Bar
     AKContainer root;
     AKBackgroundBlurEffect blur { &root };   // The menu bar's material, clipped to the bar's shape
     std::vector<std::unique_ptr<Tab>> tabs;
-    AKRoundSolidColor place { CZAdaptiveColor(SK_ColorTRANSPARENT), CZBorderRadius::MakeTB(ShownRadius, 0), &root }; // Where a dragged tab lands
+    AKRoundSolidColor place { CZAdaptiveColor(SK_ColorTRANSPARENT), CZBorderRadius(ShownRadius), &root }; // Where a dragged tab lands
     AKRoundSolidColor minimize { Amber, CZBorderRadius(DotSize / 2), &root };
     AKRoundSolidColor close { Red, CZBorderRadius(DotSize / 2), &root };
     Int32 x0 { 0 };             // The first tab's left
     Float32 tabW { 1 };
     SkIRect rect {};            // Global, as last laid out
-    Int32 left { 0 }, right { 0 }; // The body, inside the shoulders (bar coordinates)
 };
 
 // A minimised group waiting in the menu bar: its icons, a count, and its windows' pictures on hover.
@@ -122,7 +122,7 @@ struct Group
 {
     std::vector<CZWeak<ToplevelRole>> members;
     size_t shown { 0 };
-    Int32 space { BarH };  // Above the windows: the bar, and the gap under the menu bar if any
+    Int32 space { BarRoom };  // Above the windows: the bar and its gap, and the one under the menu bar if any
     Bar bar;
 
     // Minimised as one (see MinimizeGroup())
@@ -261,51 +261,6 @@ static void Raise(ToplevelRole &t) noexcept
 
 /* --------------------------------- The bar --------------------------------- */
 
-static SkPath Shape(Int32 width, bool leftShoulder, bool rightShoulder, bool leftRound, bool rightRound) noexcept
-{
-    const Int32 h { BarH };
-    const Int32 ls { leftShoulder ? ShoulderRadius : 0 }, rs { rightShoulder ? ShoulderRadius : 0 };
-    const Int32 x0 { ls }, x1 { width - rs };
-    SkPath p;
-    p.moveTo(0, h);
-
-    if (leftShoulder)
-    {
-        p.arcTo(ShoulderRadius, ShoulderRadius, 0, SkPath::kSmall_ArcSize, SkPathDirection::kCCW, x0, h - ShoulderRadius);
-        p.lineTo(x0, CornerRadius);
-        p.arcTo(CornerRadius, CornerRadius, 0, SkPath::kSmall_ArcSize, SkPathDirection::kCW, x0 + CornerRadius, 0);
-    }
-    else if (leftRound)
-    {
-        p.lineTo(0, CornerRadius);
-        p.arcTo(CornerRadius, CornerRadius, 0, SkPath::kSmall_ArcSize, SkPathDirection::kCW, CornerRadius, 0);
-    }
-    else
-        p.lineTo(0, 0);
-
-    if (rightShoulder)
-    {
-        p.lineTo(x1 - CornerRadius, 0);
-        p.arcTo(CornerRadius, CornerRadius, 0, SkPath::kSmall_ArcSize, SkPathDirection::kCW, x1, CornerRadius);
-        p.lineTo(x1, h - ShoulderRadius);
-        p.arcTo(ShoulderRadius, ShoulderRadius, 0, SkPath::kSmall_ArcSize, SkPathDirection::kCCW, width, h);
-    }
-    else if (rightRound)
-    {
-        p.lineTo(width - CornerRadius, 0);
-        p.arcTo(CornerRadius, CornerRadius, 0, SkPath::kSmall_ArcSize, SkPathDirection::kCW, width, CornerRadius);
-        p.lineTo(width, h);
-    }
-    else
-    {
-        p.lineTo(width, 0);
-        p.lineTo(width, h);
-    }
-
-    p.close();
-    return p;
-}
-
 static std::shared_ptr<RImage> IconOf(ToplevelRole &t) noexcept
 {
     LOutput *output { cursor()->output() };
@@ -349,22 +304,15 @@ static void Layout(Group &g) noexcept
 
     const SkIRect win { WindowRect(*shown) };
     const Int32 width { win.width() };
-    bar.rect = SkIRect::MakeXYWH(win.x(), win.y() - BarH, width, BarH);
+    bar.rect = SkIRect::MakeXYWH(win.x(), win.y() - BarRoom, width, BarH);
 
-    // Snapped at the top of the screen: a shoulder and a round corner on both sides, at the
-    // screen's edges too (the same look left and right). Elsewhere: round top corners, no shoulders.
-    const bool atTop { g.space > BarH };
-    const bool ls { atTop }, rs { atTop };
-    bar.left = ls ? ShoulderRadius : 0;
-    bar.right = width - (rs ? ShoulderRadius : 0);
-
-    bar.blur.setPathClip(Shape(width, ls, rs, !atTop, !atTop));
+    bar.blur.setRoundRectClip(CZRRect(SkIRect::MakeWH(width, BarH), CornerRadius, CornerRadius, CornerRadius, CornerRadius));
     bar.blur.setColorScheme(GetCompositor()->colorScheme());
 
     // Bar coordinates: the window's top-left in its view is its window geometry's, above the title bar
     const SkIRect wg { shown->windowGeometry() };
     bar.root.layout().setPosition(YGEdgeLeft, wg.x());
-    bar.root.layout().setPosition(YGEdgeTop, wg.y() - shown->titlebarHeight() - BarH);
+    bar.root.layout().setPosition(YGEdgeTop, wg.y() - shown->titlebarHeight() - BarRoom);
     bar.root.layout().setWidth(width);
     bar.root.layout().setHeight(BarH);
 
@@ -390,8 +338,8 @@ static void Layout(Group &g) noexcept
     while (bar.tabs.size() > g.members.size())
         bar.tabs.pop_back();
 
-    const Int32 x0 { bar.left + Inset };
-    const Float32 tabW { std::max(1.f, Float32(bar.right - Inset - ControlsWidth - x0) / Float32(g.members.size())) };
+    const Int32 x0 { Inset };
+    const Float32 tabW { std::max(1.f, Float32(width - Inset - ControlsWidth - x0) / Float32(g.members.size())) };
     bar.x0 = x0;
     bar.tabW = tabW;
 
@@ -442,7 +390,7 @@ static void Layout(Group &g) noexcept
 
     // Minimise and close, TabPadding from the end
     const Int32 dotsY { Inset + (TabHeight - DotSize) / 2 };
-    const Int32 closeX { bar.right - Inset - TabPadding - DotSize };
+    const Int32 closeX { width - Inset - TabPadding - DotSize };
     bar.minimize.layout().setPosition(YGEdgeLeft, closeX - DotGap - DotSize);
     bar.minimize.layout().setPosition(YGEdgeTop, dotsY);
     bar.minimize.layout().setWidth(DotSize);
@@ -632,8 +580,8 @@ void Tabs::Join(ToplevelRole &window, ToplevelRole &target) noexcept
 
         const SkIRect rect { WindowRect(target) };
         const SkIRect area { Area(OutputOfRect(rect)) };
-        g->space = rect.top() <= area.top() ? BarH + TopGap : BarH;
-        const Int32 down { rect.top() <= area.top() ? g->space : (rect.top() - BarH < area.top() ? area.top() + BarH - rect.top() : 0) };
+        g->space = BarSpace(rect, OutputOfRect(rect));
+        const Int32 down { rect.top() <= area.top() ? g->space : (rect.top() - BarRoom < area.top() ? area.top() + BarRoom - rect.top() : 0) };
 
         // Off the top of the screen it couldn't be grabbed: then the window gives up the room
         place = SkIRect::MakeXYWH(rect.x(), rect.y() + down, rect.width(), rect.height() - down);
@@ -671,12 +619,12 @@ SkIPoint Tabs::ParkOffset(const LSurface *surface) noexcept
 
 Int32 Tabs::BarHeight() noexcept
 {
-    return BarH;
+    return BarRoom;
 }
 
 Int32 Tabs::BarSpace(const SkIRect &rect, LOutput *output) noexcept
 {
-    return rect.top() <= Area(output).top() ? BarH + TopGap : BarH;
+    return rect.top() <= Area(output).top() ? BarGap + BarRoom : BarRoom;
 }
 
 void Tabs::SetBarSpace(ToplevelRole &toplevel, Int32 space) noexcept
@@ -808,7 +756,7 @@ static Press HitAt(SkIPoint p) noexcept
                 Press press;
                 press.group = g;
                 const Int32 bx { p.x() - g->bar.rect.x() }, by { p.y() - g->bar.rect.y() };
-                const Int32 closeX { g->bar.right - Inset - TabPadding - DotSize };
+                const Int32 closeX { g->bar.rect.width() - Inset - TabPadding - DotSize };
                 const Int32 dotsY { Inset + (TabHeight - DotSize) / 2 };
                 const auto nearDot = [&](Int32 dx) { return std::abs(bx - (dx + DotSize / 2)) <= DotSize / 2 + 3 && std::abs(by - (dotsY + DotSize / 2)) <= DotSize / 2 + 3; };
 
@@ -816,11 +764,11 @@ static Press HitAt(SkIPoint p) noexcept
                     press.part = Press::Close;
                 else if (nearDot(closeX - DotGap - DotSize))
                     press.part = Press::Minimize;
-                else if (by >= Inset && bx >= g->bar.left + Inset && bx < g->bar.right - Inset - ControlsWidth)
+                else if (by >= Inset && bx >= Inset && bx < g->bar.rect.width() - Inset - ControlsWidth)
                 {
-                    const Float32 tabW { Float32(g->bar.right - Inset - ControlsWidth - (g->bar.left + Inset)) / Float32(g->members.size()) };
+                    const Float32 tabW { Float32(g->bar.rect.width() - Inset * 2 - ControlsWidth) / Float32(g->members.size()) };
                     press.part = Press::TabPart;
-                    press.tab = std::clamp(Int32((bx - g->bar.left - Inset) / tabW), 0, Int32(g->members.size()) - 1);
+                    press.tab = std::clamp(Int32((bx - Inset) / tabW), 0, Int32(g->members.size()) - 1);
                 }
                 else
                     press.part = Press::BarPart;

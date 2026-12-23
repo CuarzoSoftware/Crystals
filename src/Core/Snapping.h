@@ -22,7 +22,8 @@
  * of where the window would land fades in under it. Letting go there snaps it; a snapped window
  * dragged away gets back the size it had before, under the pointer at the same spot of its title bar.
  *
- * Windows tiled automatically (see Tiling) are left to it.
+ * Windows tiled automatically (see Tiling) are left to it. Fixed size ones (e.g. dialogs) don't snap,
+ * nor become tabs.
  */
 class Snapping
 {

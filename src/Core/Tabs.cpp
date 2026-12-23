@@ -697,6 +697,10 @@ ToplevelRole *Tabs::DropTarget(ToplevelRole &moving, SkIRect *titlebar) noexcept
 
             if (zone.contains(x, y))
             {
+                // It couldn't take the size of the others
+                if (!g && t->fixedSize())
+                    return nullptr;
+
                 if (titlebar)
                     *titlebar = zone;
 

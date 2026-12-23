@@ -85,6 +85,9 @@ public:
      */
     void keepReachable(LOutput *output) noexcept;
 
+    /// Its client only allows one width or one height (e.g. dialogs): it can't fill a place given to it.
+    bool fixedSize() const noexcept;
+
 private:
     DecorationMode wantedDecorationMode() const noexcept;
     bool fullscreenLocked() const noexcept { return pendingConfiguration().windowState.has(CZWinFullscreen); }

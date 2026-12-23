@@ -196,9 +196,7 @@ static bool Tileable(ToplevelRole &toplevel) noexcept
         return false;
 
     // Fixed size ones (e.g. dialogs of their own) can't fill a tile
-    const SkISize min { toplevel.minSize() }, max { toplevel.maxSize() };
-
-    if ((max.width() != 0 && max.width() == min.width()) || (max.height() != 0 && max.height() == min.height()))
+    if (toplevel.fixedSize())
         return false;
 
     return !FloatedByRule(toplevel);

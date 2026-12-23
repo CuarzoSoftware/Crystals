@@ -252,7 +252,8 @@ static void FindTarget(ToplevelRole &toplevel) noexcept
 {
     LOutput *output { cursor()->output() };
 
-    if (!output || toplevel.isMaximized() || toplevel.isFullscreen())
+    // Fixed size ones can't fill a zone, nor take the size of a group's windows (as in Tiling)
+    if (!output || toplevel.isMaximized() || toplevel.isFullscreen() || toplevel.fixedSize())
     {
         HidePreview();
         return;

@@ -85,6 +85,12 @@ LToplevelRole::DecorationMode ToplevelRole::wantedDecorationMode() const noexcep
     return preferredDecorationMode() == ClientSide ? ClientSide : ServerSide;
 }
 
+bool ToplevelRole::fixedSize() const noexcept
+{
+    const SkISize min { minSize() }, max { maxSize() };
+    return (max.width() != 0 && max.width() == min.width()) || (max.height() != 0 && max.height() == min.height());
+}
+
 Int32 ToplevelRole::titlebarHeight() const noexcept
 {
     // Fullscreen: the title bar slides over the content when revealed (see SSD)

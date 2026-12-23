@@ -3,8 +3,6 @@
 
 #include <Core/Types.h>
 #include <string>
-
-#include <string>
 #include <vector>
 
 struct sd_bus;
@@ -25,6 +23,9 @@ struct sd_bus;
  * - PlayInterfaceSound(s name): plays the sound theme sound @p name (letters, digits and dashes,
  *   e.g. "mail-sent", Cuarzo's theme first, see SoundSettings::SoundPath()) through the alert
  *   output, if the user didn't turn interface sounds off. Each name at most a few times a second.
+ * - RestoreTabGroup(u id, i window): brings back a minimized group of tabs, with that window of the
+ *   ones announced shown (-1: the one it showed).
+ * - CloseTabGroup(u id): closes every window of a minimized group of tabs.
  *
  * Crystals emits, on /org/cuarzo/Crystals (interface org.cuarzo.Crystals):
  * - AppAttention(s app id): the app's dock icon bounces (see Attention). The dock isn't shown for it.
@@ -32,11 +33,19 @@ struct sd_bus;
  *   workspace (its dock auto-hides there, even if auto-hide is disabled).
  * - WorkspaceChanged(s output name, u index): that output switched to another workspace (e.g.
  *   Gazette hides its notification center).
+ * - TabGroupMinimized(u id, a(ss) windows, u shown): a group of tabs (see Tabs) was minimized, or
+ *   changed while it is: the app id and title of each window in the order of its tabs, and which
+ *   one it shows. Its windows aren't minimized themselves. Without windows: it was brought back, or
+ *   it's gone.
  *
  * Shelf emits, on /org/cuarzo/Shelf (interface org.cuarzo.Shelf):
  * - AppLaunched(s app id): the user launched it from the dock: its first window is shown wherever
  *   it opens (see Attention::UserLaunched()).
- * - Started(): Shelf (re)started: the current FullscreenChanged state is sent again.
+ * - Started(): Shelf (re)started: the current FullscreenChanged state is sent again, and the
+ *   TabGroupMinimized of each minimized group.
+ * - TabGroupRect(u id, i x, i y, i width, i height): where it shows that group, in the surface it
+ *   gives the spots of windows on (wlr-foreign-toplevel-management's set_rectangle). The group flies
+ *   there (see MinimizeAnimation).
  *
  * Desk emits, on /org/cuarzo/Desk (interface org.cuarzo.Desk):
  * - AppLaunched(s app id): the user opened an app (or a file with it) from the desktop or a folder
@@ -72,6 +81,12 @@ public:
     static void EmitAppAttention(const std::string &appId) noexcept;
     static void EmitFullscreenChanged(bool fullscreen, const std::string &output) noexcept;
     static void EmitWorkspaceChanged(const std::string &output, UInt32 index) noexcept;
+
+    /// A window of a group of tabs, for the dock.
+    struct TabWindow { std::string appId, title; };
+
+    /// See TabGroupMinimized above.
+    static void EmitTabGroupMinimized(UInt32 id, const std::vector<TabWindow> &windows, UInt32 shown) noexcept;
 
     enum class LaunchpadAction { Toggle, Show, Hide };
 

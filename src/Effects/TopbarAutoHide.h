@@ -52,9 +52,6 @@ public:
     /// How far up @p layerRole is slid (0 if not hidden by any output).
     static Int32 TopbarOffset(const LLayerRole &layerRole) noexcept;
 
-    /// The same for whatever else is shown in the top bars of @p output (see Tabs' piles).
-    static Int32 BarsOffset(const LOutput *output) noexcept;
-
     /// Whether @p surface is a fully hidden top bar (not drawn).
     static bool HidesSurface(const LSurface *surface) noexcept;
 

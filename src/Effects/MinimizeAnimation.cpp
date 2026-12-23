@@ -36,11 +36,11 @@ void MinimizeAnimation::Clear() noexcept
     Animations().clear();
 }
 
-void MinimizeAnimation::Start(LToplevelRole &toplevel, bool minimizing, const SkRect &spot) noexcept
+void MinimizeAnimation::Start(LToplevelRole &toplevel, bool minimizing) noexcept
 {
     auto &list { Animations() };
     list.remove_if([&toplevel](const auto &a){ return a->m_toplevel == &toplevel; });
-    list.emplace_back(new MinimizeAnimation(toplevel, minimizing, spot));
+    list.emplace_back(new MinimizeAnimation(toplevel, minimizing));
 }
 
 void MinimizeAnimation::StartFrom(LToplevelRole &toplevel, const SkRect &source) noexcept
@@ -188,12 +188,20 @@ SkRect MinimizeAnimation::dockRect() const noexcept
 
     if (m_toplevel)
     {
+        // Its group's item. Until the dock tells where it is: where it said a new one would be
+        const auto &toplevel { *static_cast<const ToplevelRole*>(m_toplevel.get()) };
+        const bool grouped { Tabs::Grouped(toplevel) };
+        const SkIRect group { Tabs::DockRect(toplevel) };
+
+        if (grouped && group.isEmpty() && !m_lastDock.isEmpty())
+            return m_lastDock;
+
         for (const LForeignToplevelController *c : m_toplevel->foreignControllers())
         {
             if (!c->taskbar() || c->taskbarIconRect().isEmpty())
                 continue;
 
-            return OnDockOf(*c->taskbar(), c->taskbarIconRect(), m_dockOutput);
+            return OnDockOf(*c->taskbar(), grouped && !group.isEmpty() ? group : c->taskbarIconRect(), m_dockOutput);
         }
     }
 

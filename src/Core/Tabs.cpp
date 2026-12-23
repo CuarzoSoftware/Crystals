@@ -1,5 +1,6 @@
 #include <Core/Tabs.h>
 #include <Core/Crystals.h>
+#include <Core/ShellBus.h>
 #include <Core/Snapping.h>
 #include <Core/Tiling.h>
 #include <Core/Workspaces.h>
@@ -7,7 +8,6 @@
 #include <Effects/Expose.h>
 #include <Effects/MinimizeAnimation.h>
 #include <Effects/ShowDesktop.h>
-#include <Effects/Snapshot.h>
 #include <Effects/TopbarAutoHide.h>
 #include <Roles/Surface.h>
 #include <Roles/ToplevelRole.h>
@@ -66,10 +66,6 @@ static constexpr Int32 PullOut { 16 };          // A dragged tab this far above 
 static constexpr UInt32 SlideMs { 150 };        // The other tabs sliding aside
 static constexpr UInt32 TipMs { 500 };          // The pointer resting on a tab before its whole title shows
 
-// A minimised group's pile in the menu bar, and the pictures under it
-static constexpr Int32 PileIcon { 20 }, PileStep { 12 }, PileMax { 3 }, PileGap { 12 };
-static constexpr Int32 PicHeight { 110 }, PicPad { 10 }, PicRadius { 12 };
-static constexpr SkScalar StillDetail { 0.35f };
 static constexpr Int32 CsdTitlebar { 38 };      // A client-decorated window's title bar, as far as we know
 static constexpr Int32 ParkY { 100000 };
 
@@ -83,7 +79,6 @@ static const CZAdaptiveColor ShownTab   { 0xBFFFFFFF, 0x1AFFFFFF };
 static const CZAdaptiveColor ShownTitle { 0xD9000000, 0xFFFFFFFF };
 static const CZAdaptiveColor OtherTitle { 0xB3000000, 0xB3FFFFFF };
 static const CZAdaptiveColor TabLine    { 0x2E000000, 0x2EFFFFFF };
-static const CZAdaptiveColor BarInk     { 0xD9000000, 0xFFFFFFFF };
 
 namespace
 {
@@ -111,41 +106,31 @@ struct Bar
     SkIRect rect {};            // Global, as last laid out
 };
 
-// A minimised group waiting in the menu bar: its icons, a count, and its windows' pictures on hover.
-struct Pile
-{
-    AKContainer root;
-    std::vector<std::unique_ptr<AKImage>> icons;
-    AKText count { "", &root };
-    AKSolidColor line { BarInk, &root };
-    SkIRect rect {};
-    AKContainer pop;
-    AKBackgroundBlurEffect popBlur { &pop };
-    std::vector<std::unique_ptr<AKImage>> pics;
-    std::vector<SkIRect> picRects;  // Global
-    SkIRect popRect {};
-    bool open { false };
-};
-
-struct Still
-{
-    std::shared_ptr<RImage> image;
-    SkISize size {};
-};
-
 struct Group
 {
+    Group() noexcept
+    {
+        static UInt32 last { 0 };
+        id = ++last;
+    }
+
+    ~Group()
+    {
+        if (!announced.empty())
+            ShellBus::EmitTabGroupMinimized(id, {}, 0);
+    }
+
     std::vector<CZWeak<ToplevelRole>> members;
     size_t shown { 0 };
     Int32 space { BarRoom };  // Above the windows: the bar and its gap, and the one under the menu bar if any
     Bar bar;
 
-    // Minimised as one (see MinimizeGroup())
-    bool stillsPending { false };   // Its windows' pictures are taken in the next paint, then it's minimised
+    // Minimised as one (see MinimizeGroup()): the dock shows it (see ShellBus)
+    UInt32 id;                      // For the dock
+    bool minimizing { false };      // About to
     bool minimized { false };
-    std::string output;             // The name of the one its pile is on (they come and go, see SessionState)
-    std::vector<Still> stills;      // One per member
-    std::unique_ptr<Pile> pile;
+    std::string announced;          // What the dock was told it has, empty: nothing
+    SkIRect dockRect {};            // Where the dock shows it, or did last (in its surface). Empty: not told yet
 
     // Given another place: it goes there once its shown window has the size for it (see PlaceWhenReady())
     struct Next
@@ -167,10 +152,9 @@ struct Press
 {
     Group *group { nullptr };
     Int32 tab { -1 };           // -1: the bar itself
-    enum Part { None, TabPart, Minimize, Close, ButtonsPart /* Between them */, BarPart, PilePart } part { None };
+    enum Part { None, TabPart, Minimize, Close, ButtonsPart /* Between them */, BarPart } part { None };
     SkPoint at {};
     std::shared_ptr<CZEvent> event;
-    Int32 picture { -1 };       // PilePart: the picture pressed, -1: the pile
     bool inside { true };       // Close and Minimize: the pointer is still on the button
     bool dragging { false };    // TabPart: picked up
     Float32 grabDx { 0 };       // Pointer to the tab's left
@@ -630,8 +614,7 @@ static void Dissolve(Group &g, bool activate = true) noexcept
         shown->surface()->raise();
 }
 
-static void BuildPile(Group &g) noexcept;
-static void LayoutPiles() noexcept;
+static void Announce(Group &g, bool again = false) noexcept;
 
 // @p goesOn: it's still there (taken out by the user), and stays the active window: the one shown
 // in its place would be raised over it once its client gets activated.
@@ -646,9 +629,6 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
     const bool wasShown { size_t(index) == g->shown };
     const SkIRect rect { wasShown ? GroupRect(*g, toplevel) : WindowRect(toplevel) };
     g->members.erase(g->members.begin() + index);
-
-    if (size_t(index) < g->stills.size())
-        g->stills.erase(g->stills.begin() + index);
 
     // Gone ones (destroyed windows) too
     std::erase_if(g->members, [](const CZWeak<ToplevelRole> &m) { return !m.get(); });
@@ -667,7 +647,7 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
         else if (!g->members.empty())
             g->shown = 0;
 
-        // Waiting in the menu bar: the one left stays away, minimised to the dock like any other
+        // Waiting in the dock: the one left stays away, minimised to the dock like any other
         // window (still hidden with its group here: without its animation)
         ToplevelRole *left { g->minimized && !g->members.empty() ? g->members[0].get() : nullptr };
 
@@ -680,11 +660,10 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
         if (left)
             SyncFamily(*left);
 
-        LayoutPiles();
         return;
     }
 
-    // Waiting in the menu bar: one less in its pile
+    // Waiting in the dock: one less in it
     if (g->minimized)
     {
         if (wasShown)
@@ -701,8 +680,7 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
         else if (size_t(index) < g->shown)
             g->shown--;
 
-        BuildPile(*g);
-        LayoutPiles();
+        Announce(*g);
         return;
     }
 
@@ -1094,7 +1072,7 @@ static void SyncSizes(Group &g) noexcept
 {
     ToplevelRole *shown { g.shownWindow() };
 
-    if (!shown || !shown->surface() || g.minimized || g.stillsPending || g.next || shown->isFullscreen())
+    if (!shown || !shown->surface() || g.minimized || g.minimizing || g.next || shown->isFullscreen())
         return;
 
     // Still at an old size (e.g. just shown or snapped, or its resize just ended): once it takes the one it was given
@@ -1156,6 +1134,9 @@ static void CheckArrival(Group &g, ToplevelRole &shown) noexcept
 
 void Tabs::Update(ToplevelRole &toplevel) noexcept
 {
+    if (Group *g { GroupOf(&toplevel) }; g && g->minimized)
+        Announce(*g); // Its title may be another one
+
     if (Group *g { GroupOf(&toplevel) }; g && g->shownWindow() == &toplevel)
     {
         CheckArrival(*g, toplevel);
@@ -1171,8 +1152,8 @@ void Tabs::Activated(ToplevelRole *toplevel) noexcept
 
     Group *g { GroupOf(toplevel) };
 
-    // Not while it waits in the menu bar, or as its windows come back (the one asked for is shown)
-    if (!g || g->shownWindow() == toplevel || g->minimized || g->stillsPending || std::chrono::steady_clock::now() < g->quietUntil)
+    // Not while it waits in the dock, or as its windows come back (the one asked for is shown)
+    if (!g || g->shownWindow() == toplevel || g->minimized || g->minimizing || std::chrono::steady_clock::now() < g->quietUntil)
         return;
 
     Show(*g, size_t(IndexOf(*g, toplevel)));
@@ -1235,9 +1216,9 @@ void Tabs::SettingsChanged() noexcept
     CancelPress();
     HideTip();
 
-    // Those waiting in the menu bar come back first
+    // Those waiting in the dock come back first
     for (size_t i = 0; i < s->groups.size(); i++)
-        if (s->groups[i]->minimized || s->groups[i]->stillsPending)
+        if (s->groups[i]->minimized || s->groups[i]->minimizing)
             RestoreGroup(*s->groups[i], nullptr);
 
     while (!s->groups.empty())
@@ -1339,221 +1320,64 @@ static Press HitAt(SkIPoint p) noexcept
 
 /* ----------------------------- Minimised groups ----------------------------- */
 
-static Int32 MenuBarHeight(LOutput *output) noexcept
+// Tells the dock what the minimised group has, if it changed (or @p again: the dock just started).
+static void Announce(Group &g, bool again) noexcept
 {
-    const Int32 h { output ? output->availableGeometry().y() : 0 };
-    return h > 0 ? h : 29;
-}
-
-static void ShowPop(Pile &pile, bool open) noexcept
-{
-    if (pile.open == open)
+    if (!g.minimized)
         return;
 
-    pile.open = open;
-    pile.pop.setVisible(open && !pile.pics.empty());
-    pile.pop.repaint();
-}
+    std::vector<ShellBus::TabWindow> windows;
+    std::string has;
+    UInt32 shown { 0 };
 
-// Its icons (the last three, overlapping), how many windows, and their pictures for when it's hovered.
-static void BuildPile(Group &g) noexcept
-{
-    g.pile = std::make_unique<Pile>();
-    Pile &pile { *g.pile };
-    AKNode *top { &GetScene()->notifications };
-
-    pile.root.layout().setPositionType(YGPositionTypeAbsolute);
-    pile.root.setPassive();
-    pile.root.setParent(top);
-
-    const Int32 n { std::min(PileMax, Int32(g.members.size())) };
-
-    for (Int32 i = 0; i < n; i++)
+    for (auto &m : g.members)
     {
-        auto icon { std::make_unique<AKImage>(&pile.root) };
-        icon->setPassive();
-        icon->layout().setPositionType(YGPositionTypeAbsolute);
-        icon->layout().setPosition(YGEdgeLeft, i * PileStep);
-        icon->layout().setWidth(PileIcon);
-        icon->layout().setHeight(PileIcon);
-
-        if (ToplevelRole *m { g.members[size_t(i)].get() })
-            icon->setImage(IconOf(*m));
-
-        pile.icons.push_back(std::move(icon));
-    }
-
-    pile.count.setPassive();
-    pile.count.layout().setPositionType(YGPositionTypeAbsolute);
-    pile.count.setFontSize(12);
-    pile.count.setFontStyle(SkFontStyle(SkFontStyle::kMedium_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant));
-    pile.count.setTextColor(BarInk);
-    pile.count.setText(std::to_string(g.members.size()));
-    pile.line.setPassive();
-    pile.line.layout().setPositionType(YGPositionTypeAbsolute);
-
-    // The pictures, in the bar's material
-    pile.pop.layout().setPositionType(YGPositionTypeAbsolute);
-    pile.pop.setPassive();
-    pile.pop.setParent(top);
-    pile.pop.setVisible(false);
-    pile.popBlur.setBlurRadius(BlurRadius);
-    pile.popBlur.setMaterial(CZColorScheme::Light, { BlurSaturation, SkColor4f::FromColor(BlurTintLight) });
-    pile.popBlur.setMaterial(CZColorScheme::Dark,  { BlurSaturation, SkColor4f::FromColor(BlurTintDark) });
-
-    if (g.stills.size() == g.members.size())
-        for (const Still &still : g.stills)
-        {
-            auto pic { std::make_unique<AKImage>(&pile.pop) };
-            pic->setPassive();
-            pic->layout().setPositionType(YGPositionTypeAbsolute);
-            pic->setImage(still.image);
-            pile.pics.push_back(std::move(pic));
-        }
-}
-
-// The screen its pile is on: the first one if it's not there.
-static LOutput *PileOutput(const Group &g) noexcept
-{
-    const auto &outputs { compositor()->outputs() };
-
-    for (LOutput *output : outputs)
-        if (output->name() == g.output)
-            return output;
-
-    return outputs.empty() ? nullptr : outputs.front();
-}
-
-// The piles of each screen side by side in the middle of its menu bar, hidden and revealed with it.
-static void LayoutPiles() noexcept
-{
-    if (!s)
-        return;
-
-    for (LOutput *output : compositor()->outputs())
-    {
-        std::vector<Group*> groups;
-        Int32 total { 0 };
-
-        for (auto &g : s->groups)
-            if (g->pile && PileOutput(*g) == output)
-                groups.push_back(g.get());
-
-        const auto widthOf = [](Group &g) {
-            const Int32 n { std::min(PileMax, Int32(g.members.size())) };
-            return PileIcon + (n - 1) * PileStep + 5 + 8 * Int32(std::to_string(g.members.size()).size());
-        };
-
-        for (Group *g : groups)
-            total += widthOf(*g) + PileGap;
-
-        if (groups.empty())
+        if (!m.get())
             continue;
 
-        total -= PileGap;
-        const Int32 barH { MenuBarHeight(output) };
-        Int32 x { output->pos().x() + (output->size().width() - total) / 2 };
-        const Int32 up { TopbarAutoHide::BarsOffset(output) };
-        const Int32 y { output->pos().y() - up };
-        const bool shown { up < barH };
+        if (m.get() == g.shownWindow())
+            shown = UInt32(windows.size());
 
-        for (Group *g : groups)
-        {
-            Pile &pile { *g->pile };
-            pile.root.setVisible(shown);
-
-            if (!shown)
-            {
-                pile.rect = pile.popRect = {};
-                ShowPop(pile, false);
-                continue;
-            }
-
-            const Int32 w { widthOf(*g) };
-            const Int32 n { Int32(pile.icons.size()) };
-            pile.rect = SkIRect::MakeXYWH(x - 4, y, w + 8, barH);
-            pile.root.layout().setPosition(YGEdgeLeft, x);
-            pile.root.layout().setPosition(YGEdgeTop, y);
-            pile.root.layout().setWidth(w);
-            pile.root.layout().setHeight(barH);
-
-            for (auto &icon : pile.icons)
-                icon->layout().setPosition(YGEdgeTop, (barH - PileIcon) / 2.f);
-
-            pile.count.layout().setPosition(YGEdgeLeft, PileIcon + (n - 1) * PileStep + 5);
-            pile.count.layout().setPosition(YGEdgeTop, (barH - 12 - 4) / 2.f);
-            pile.line.layout().setPosition(YGEdgeLeft, 0.f);
-            pile.line.layout().setPosition(YGEdgeTop, barH - 2);
-            pile.line.layout().setWidth(w);
-            pile.line.layout().setHeight(2.f);
-
-            // The pictures under it, kept on the screen
-            Int32 popW { PicPad };
-            std::vector<Int32> widths;
-
-            for (const Still &still : g->stills)
-            {
-                const Int32 pw { still.size.height() > 0 ? std::clamp(PicHeight * still.size.width() / still.size.height(), 60, 240) : 160 };
-                widths.push_back(pw);
-                popW += pw + PicPad;
-            }
-
-            const Int32 popH { PicHeight + 2 * PicPad };
-            const Int32 popX { std::clamp(x + w / 2 - popW / 2, output->pos().x() + 8, std::max(output->pos().x() + 8, output->pos().x() + output->size().width() - popW - 8)) };
-            const Int32 popY { y + barH + 6 };
-            pile.popRect = SkIRect::MakeXYWH(popX, popY, popW, popH);
-            pile.pop.layout().setPosition(YGEdgeLeft, popX);
-            pile.pop.layout().setPosition(YGEdgeTop, popY);
-            pile.pop.layout().setWidth(popW);
-            pile.pop.layout().setHeight(popH);
-            pile.popBlur.setRoundRectClip(CZRRect(SkIRect::MakeWH(popW, popH), PicRadius, PicRadius, PicRadius, PicRadius));
-            pile.popBlur.setColorScheme(GetCompositor()->colorScheme());
-            pile.picRects.clear();
-            Int32 px { PicPad };
-
-            for (size_t i = 0; i < pile.pics.size() && i < widths.size(); i++)
-            {
-                pile.pics[i]->layout().setPosition(YGEdgeLeft, px);
-                pile.pics[i]->layout().setPosition(YGEdgeTop, PicPad);
-                pile.pics[i]->layout().setWidth(widths[i]);
-                pile.pics[i]->layout().setHeight(PicHeight);
-                pile.picRects.push_back(SkIRect::MakeXYWH(popX + px, popY + PicPad, widths[i], PicHeight));
-                px += widths[i] + PicPad;
-            }
-
-            pile.root.repaint();
-            x += w + PileGap;
-        }
-
-        output->repaint();
+        windows.push_back({ m.get()->appId(), m.get()->title() });
+        has += windows.back().appId + '\t' + windows.back().title + '\n';
     }
-}
 
-void Tabs::OutputUnplugged(const LOutput *output, const LOutput *target) noexcept
-{
-    if (!s || !output || !target)
+    has += std::to_string(shown);
+
+    if (windows.empty() || (has == g.announced && !again))
         return;
 
-    for (auto &g : s->groups)
-        if (g->output == output->name())
-            g->output = target->name();
-
-    LayoutPiles();
+    g.announced = has;
+    ShellBus::EmitTabGroupMinimized(g.id, windows, shown);
 }
 
-void Tabs::OutputsChanged() noexcept
-{
-    LayoutPiles();
-}
-
-bool Tabs::PileOpen(const LOutput *output) noexcept
+void Tabs::AnnounceMinimized() noexcept
 {
     if (s)
         for (auto &g : s->groups)
-            if (g->pile && g->pile->open && PileOutput(*g) == output)
-                return true;
+            Announce(*g, true);
+}
 
-    return false;
+static Group *MinimizedById(UInt32 id) noexcept
+{
+    if (s)
+        for (auto &g : s->groups)
+            if (g->id == id && g->minimized)
+                return g.get();
+
+    return nullptr;
+}
+
+void Tabs::SetDockRect(UInt32 id, const SkIRect &rect) noexcept
+{
+    if (Group *g { MinimizedById(id) })
+        g->dockRect = rect;
+}
+
+SkIRect Tabs::DockRect(const ToplevelRole &toplevel) noexcept
+{
+    const Group *g { GroupOf(&toplevel) };
+    return g ? g->dockRect : SkIRect {};
 }
 
 static Group *Known(Group *g) noexcept
@@ -1566,11 +1390,12 @@ static Group *Known(Group *g) noexcept
     return nullptr;
 }
 
-// Their pictures are taken in the next paint (see ProcessPending()), then they're all put away and
-// the group waits as a pile in the menu bar.
+// Its windows are all put away, and the group waits in the dock.
+static void FinishMinimize(Group &g) noexcept;
+
 static void MinimizeGroup(Group &g) noexcept
 {
-    if (g.minimized || g.stillsPending)
+    if (g.minimized || g.minimizing)
         return;
 
     // Like any window: not while fullscreen (see ToplevelRole::setMinimizedRequest())
@@ -1578,24 +1403,14 @@ static void MinimizeGroup(Group &g) noexcept
         if (m.get() && m.get()->pendingConfiguration().windowState.has(CZWinFullscreen))
             return;
 
-    g.stillsPending = true;
+    g.minimizing = true;
 
-    if (const LOutput *output { OutputOfRect(g.bar.rect) })
-        g.output = output->name();
-
-    for (LOutput *output : compositor()->outputs())
-        output->repaint();
-}
-
-// Where the shown window flies to and from: its pile, or the top of the screen while the menu bar is
-// hidden (see TopbarAutoHide).
-static SkRect PileSpot(const Group &g) noexcept
-{
-    if (g.pile && !g.pile->rect.isEmpty())
-        return SkRect::Make(g.pile->rect);
-
-    const LOutput *output { PileOutput(g) };
-    return output ? SkRect::MakeXYWH(output->pos().x() + (output->size().width() - PileIcon) / 2.f, output->pos().y(), PileIcon, PileIcon) : SkRect::MakeEmpty();
+    // Not from within the event asking for it
+    Group *group { &g };
+    CZTimer::OneShot(0, [group](CZTimer*) {
+        if (Group *g { Known(group) }; g && g->minimizing)
+            FinishMinimize(*g);
+    });
 }
 
 // The group was minimised or restored: what depends on which windows are seen follows.
@@ -1633,6 +1448,9 @@ static bool InFamily(const LSurface *surface, const Group &g) noexcept
 // activated if it was, like any minimised window (see ToplevelRole::minimizedChanged()).
 static void FinishMinimize(Group &g) noexcept
 {
+    g.minimizing = false;
+    g.dockRect = {};
+
     for (auto &m : g.members)
         if (m.get())
         {
@@ -1640,12 +1458,9 @@ static void FinishMinimize(Group &g) noexcept
             m.get()->resizeSession().stop();
         }
 
-    BuildPile(g);
-    LayoutPiles();
-
     // From where it is, before it's parked
     if (ToplevelRole *shown { g.shownWindow() }; shown && shown->surface() && shown->surface()->mapped() && !Expose::Active())
-        MinimizeAnimation::Start(*shown, true, PileSpot(g));
+        MinimizeAnimation::Start(*shown, true);
 
     g.minimized = true;
 
@@ -1655,47 +1470,8 @@ static void FinishMinimize(Group &g) noexcept
     if (InFamily(seat()->keyboard()->focus(), g))
         seat()->keyboard()->setFocus(nullptr);
 
+    Announce(g);
     WindowsChanged(g);
-}
-
-void Tabs::ProcessPending(Output &output) noexcept
-{
-    if (!s)
-        return;
-
-    const Int32 scale { std::max(1, Int32(std::ceil(output.scale()))) };
-
-    for (auto &g : s->groups)
-    {
-        if (!g->stillsPending)
-            continue;
-
-        g->stillsPending = false;
-        g->stills.clear();
-
-        for (auto &m : g->members)
-        {
-            Still still;
-
-            if (m.get() && m.get()->surface() && m.get()->surface()->mapped())
-            {
-                SkIRect margins {};
-                still.image = Snapshot::Toplevel(*m.get(), scale, margins, nullptr, nullptr, StillDetail);
-
-                if (still.image)
-                    still.size = still.image->size();
-            }
-
-            g->stills.push_back(still);
-        }
-
-        // Not from within the paint
-        Group *group { g.get() };
-        CZTimer::OneShot(0, [group](CZTimer*) {
-            if (Group *g { Known(group) }; g && !g->minimized)
-                FinishMinimize(*g);
-        });
-    }
 }
 
 // Its windows come back where they were, @p front shown (the shown one if nullptr).
@@ -1703,11 +1479,15 @@ void Tabs::ProcessPending(Output &output) noexcept
 static void RestoreGroup(Group &g, ToplevelRole *front, bool activate) noexcept
 {
     const bool away { g.minimized };
-    const SkRect spot { PileSpot(g) };
     g.minimized = false;
-    g.stillsPending = false;
-    g.pile.reset();
-    g.stills.clear();
+    g.minimizing = false;
+
+    if (!g.announced.empty())
+    {
+        g.announced.clear();
+        ShellBus::EmitTabGroupMinimized(g.id, {}, 0);
+    }
+
     g.quietUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
 
     ToplevelRole *was { g.shownWindow() };
@@ -1732,12 +1512,11 @@ static void RestoreGroup(Group &g, ToplevelRole *front, bool activate) noexcept
 
     // Hidden until it lands (see MinimizeAnimation::HidesSurface())
     if (away && shown.get() && shown.get()->surface() && shown.get()->surface()->mapped() && !Expose::Active())
-        MinimizeAnimation::Start(*shown.get(), false, spot);
+        MinimizeAnimation::Start(*shown.get(), false);
 
     WindowsChanged(g);
     Layout(g);
     SyncSizes(g); // It may have changed meanwhile
-    LayoutPiles();
 
     if (!shown.get() || !shown.get()->surface())
         return;
@@ -1765,6 +1544,35 @@ bool Tabs::Minimize(ToplevelRole &toplevel) noexcept
 
     MinimizeGroup(*g);
     return true;
+}
+
+void Tabs::RestoreById(UInt32 id, Int32 window) noexcept
+{
+    if (Group *g { MinimizedById(id) })
+    {
+        // As announced: those still there
+        ToplevelRole *front { nullptr };
+
+        for (auto &m : g->members)
+            if (m.get() && window-- == 0)
+                front = m.get();
+
+        RestoreGroup(*g, front, true);
+    }
+}
+
+void Tabs::CloseById(UInt32 id) noexcept
+{
+    Group *g { MinimizedById(id) };
+
+    if (!g)
+        return;
+
+    const std::vector<CZWeak<ToplevelRole>> members { g->members };
+
+    for (auto &m : members)
+        if (m.get())
+            m.get()->close();
 }
 
 bool Tabs::Restore(ToplevelRole &toplevel, bool activate) noexcept
@@ -1994,33 +1802,9 @@ static void HoverButtons(Group *g) noexcept
             UpdateButtons(*group);
 }
 
-// The pointer over the piles, the buttons and the tabs, nothing pressed.
+// The pointer over the buttons and the tabs, nothing pressed.
 static void Hover(SkIPoint p) noexcept
 {
-    // A pile's pictures drop while the pointer is on it or on them (and on the way between)
-    const bool popup { OverPopup(p) };
-
-    for (auto &g : s->groups)
-        if (g->pile)
-        {
-            Pile &pile { *g->pile };
-            bool on { !popup && pile.rect.contains(p.x(), p.y()) };
-
-            if (!on && !popup && pile.open)
-            {
-                SkIRect reach { pile.popRect };
-                reach.fTop = pile.rect.bottom();
-                on = reach.contains(p.x(), p.y());
-            }
-
-            const bool closing { pile.open && !on };
-            ShowPop(pile, on);
-
-            // The top bars revealed over a fullscreen window stayed for it
-            if (closing)
-                TopbarAutoHide::UpdateAll();
-        }
-
     const Press hit { HitAt(p) };
     HoverButtons(hit.part == Press::Close || hit.part == Press::Minimize || hit.part == Press::ButtonsPart ? hit.group : nullptr);
 
@@ -2042,43 +1826,6 @@ static void Hover(SkIPoint p) noexcept
     s->tipTimer.start(TipMs);
 }
 
-static Press PileAt(SkIPoint p) noexcept
-{
-    Press press;
-
-    if (OverPopup(p))
-        return press;
-
-    for (auto &g : s->groups)
-    {
-        if (!g->pile)
-            continue;
-
-        Pile &pile { *g->pile };
-
-        if (pile.open && pile.popRect.contains(p.x(), p.y()))
-        {
-            press.group = g.get();
-            press.part = Press::PilePart;
-
-            for (size_t i = 0; i < pile.picRects.size(); i++)
-                if (pile.picRects[i].contains(p.x(), p.y()))
-                    press.picture = Int32(i);
-
-            return press;
-        }
-
-        if (pile.rect.contains(p.x(), p.y()))
-        {
-            press.group = g.get();
-            press.part = Press::PilePart;
-            return press;
-        }
-    }
-
-    return press;
-}
-
 static void StartMove(ToplevelRole &t, const CZEvent &event) noexcept
 {
     const SkIPoint pos { Int32(cursor()->pos().x()), Int32(cursor()->pos().y()) };
@@ -2098,10 +1845,7 @@ bool Tabs::PointerButton(const CZPointerButtonEvent &e) noexcept
     if (e.pressed)
     {
         HideTip();
-        Press hit { PileAt(p) };
-
-        if (!hit.group)
-            hit = HitAt(p);
+        Press hit { HitAt(p) };
 
         if (!hit.group)
             return false;
@@ -2144,19 +1888,6 @@ bool Tabs::PointerButton(const CZPointerButtonEvent &e) noexcept
     }
 
     // A click
-    if (press.part == Press::PilePart)
-    {
-        const Press now { PileAt(p) };
-
-        if (now.group == &g && now.picture == press.picture)
-        {
-            ToplevelRole *front { press.picture >= 0 && size_t(press.picture) < g.members.size() ? g.members[size_t(press.picture)].get() : nullptr };
-            RestoreGroup(g, front);
-        }
-
-        return true;
-    }
-
     const Press now { HitAt(p) };
     ToplevelRole *shown { g.shownWindow() };
 

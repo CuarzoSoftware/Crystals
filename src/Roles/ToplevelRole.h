@@ -109,7 +109,7 @@ public:
      */
     void keepReachable(LOutput *output) noexcept;
 
-    /// Minimized, or waiting in the menu bar with its group (see Tabs::Minimized()): not seen anywhere.
+    /// Minimized, or waiting in the dock with its group (see Tabs::Minimized()): not seen anywhere.
     bool putAway() const noexcept;
 
     /// Its client only allows one width or one height (e.g. dialogs): it can't fill a place given to it.

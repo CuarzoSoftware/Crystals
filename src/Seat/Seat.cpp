@@ -144,7 +144,6 @@ void Seat::enabledChanged()
     {
         configureInputDevices();
         SessionState::Restore();
-        Tabs::OutputsChanged();
     }
 }
 
@@ -159,7 +158,6 @@ void Seat::outputPlugged(LOutput *output)
     OutputConfig::OutputPlugged(output);
     SessionState::OutputPlugged(); // Back in the session without outputs until now
     Tiling::OutputsChanged();
-    Tabs::OutputsChanged();
 }
 
 void Seat::outputUnplugged(LOutput *output)
@@ -192,7 +190,6 @@ void Seat::outputUnplugged(LOutput *output)
     Workspaces::Place(evacuation);
     Workspaces::ScheduleReachable();
     Tiling::OutputsChanged(); // The windows moved to other outputs are tiled there
-    Tabs::OutputUnplugged(output, evacuation.target); // The minimised groups wait where their windows went
 
     // The remaining ones as they were saved together, if they were
     OutputConfig::Restore(output);
@@ -222,7 +219,6 @@ bool Seat::configureOutputsRequest(LClient *client, const std::vector<OutputConf
             Expose::Clear();
 
         evacuations.push_back(Workspaces::Evacuate(&conf.output));
-        Tabs::OutputUnplugged(&conf.output, evacuations.back().target);
     }
 
     // Black until every shell caught up (outputs enabled now join it, see Output::initializeGL())
@@ -243,7 +239,6 @@ bool Seat::configureOutputsRequest(LClient *client, const std::vector<OutputConf
 
     Workspaces::ScheduleReachable();
     Tiling::OutputsChanged(); // The windows moved to other outputs are tiled there
-    Tabs::OutputsChanged();
 
     // Applied by a client (e.g. System Settings): remembered (unless reverted meanwhile)
     if (ok && client)

@@ -33,12 +33,11 @@
  *   Dragging the bar elsewhere moves the shown window, and the group with it.
  * - Minimising any window of a group minimises the group, never its windows: they don't get the
  *   minimised state (so docks don't list them as minimised), they're all parked and hidden with their
- *   dialogs (see Minimized()). The group waits as a pile in the middle of the menu bar: its icons
- *   (three at most), how many windows, and on hover their pictures as they were. A click brings it
- *   back, a click on a picture with that window shown. So does activating any of them another way
- *   (the dock, the window switcher). It hides with the menu bar over fullscreen windows (see
- *   TopbarAutoHide), and goes with the windows if its screen is unplugged. With one window left it's
- *   no longer a group: that one is minimised to the dock.
+ *   dialogs (see Minimized()). The group waits in the dock as one item: Shelf is told its windows
+ *   (app ids and titles), and tells where that item is, for the animation (see ShellBus). A click on
+ *   it brings the group back. So does activating any of its windows another way (its app's icon in
+ *   the dock, the window switcher), with that one shown. With one window left it's no longer a
+ *   group: that one is minimised to the dock on its own.
  * - A title cut short shows whole under its tab once the pointer rests there.
  * - Activating a window of a group (the window switcher, the dock) shows its tab.
  * - Exposé and Show Desktop show a group as one window: the shown one with the bar above it. In
@@ -145,7 +144,7 @@ public:
     /// Presses on a bar (true: taken, no one else gets it) and their releases.
     static bool PointerButton(const CZPointerButtonEvent &e) noexcept;
 
-    /// The cursor moved: a tab may be dragged along its bar or out of it, a pile or a tab hovered.
+    /// The cursor moved: a tab may be dragged along its bar or out of it, or hovered.
     static void PointerMoved() noexcept;
 
     /// Whether @p surface is a window of a minimised group, or a dialog of one (see ToplevelRole::putAway()).
@@ -165,18 +164,19 @@ public:
     /// instead and the window loses the state again: true, nothing else to do.
     static bool MinimizedChanged(ToplevelRole &toplevel) noexcept;
 
-    /// @p output is going away, its windows go to @p target: so do the piles of its groups. Only
-    /// compared, never used.
-    static void OutputUnplugged(const LOutput *output, const LOutput *target) noexcept;
+    /// Tells the dock again which groups are minimised (it just started, see ShellBus).
+    static void AnnounceMinimized() noexcept;
 
-    /// The outputs, their available areas or their top bars (see TopbarAutoHide) changed: the piles follow.
-    static void OutputsChanged() noexcept;
+    /// The dock shows the minimised group @p id at @p rect (in the surface it gives its windows' spots on).
+    static void SetDockRect(UInt32 id, const SkIRect &rect) noexcept;
 
-    /// Whether the pictures of a pile are open on @p output.
-    static bool PileOpen(const LOutput *output) noexcept;
+    /// Where the dock shows the group of @p toplevel, or did last (see SetDockRect()). Empty if it didn't tell.
+    static SkIRect DockRect(const ToplevelRole &toplevel) noexcept;
 
-    /// The pictures of the groups about to be minimised (from Output::paintGL(): needs its GL context).
-    static void ProcessPending(Output &output) noexcept;
+    /// The dock asks to bring back the minimised group @p id, with its window @p window shown (as
+    /// announced, -1: the one it showed), or to close all its windows.
+    static void RestoreById(UInt32 id, Int32 window) noexcept;
+    static void CloseById(UInt32 id) noexcept;
 };
 
 #endif // TABS_H

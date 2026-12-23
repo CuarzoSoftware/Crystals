@@ -34,8 +34,8 @@
  *   no longer a group: that one is minimised to the dock.
  * - A title cut short shows whole under its tab once the pointer rests there.
  * - Activating a window of a group (the window switcher, the dock) shows its tab.
- * - Exposé shows a group as one window: the shown one with the bar above it. It's moved to another
- *   desktop, or closed, whole.
+ * - Exposé and Show Desktop show a group as one window: the shown one with the bar above it. In
+ *   Exposé it's moved to another desktop, or closed, whole.
  * - Closing a window closes only its tab; with one tab left the bar goes away and the window takes
  *   the whole place again.
  */

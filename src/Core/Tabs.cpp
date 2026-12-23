@@ -277,7 +277,8 @@ static void Raise(ToplevelRole &t) noexcept
     // Not closing Exposé onto it (e.g. it took the place of a tab closed there)
     if (Expose::Active())
         t.configureState(t.pendingConfiguration().windowState | CZWinActivated);
-    else
+    // Nor leaving Show Desktop if it's the active one already (e.g. a hidden tab of its group was closed)
+    else if (seat()->activeToplevel() != &t || !t.pendingConfiguration().windowState.has(CZWinActivated))
         t.activateRequest();
 
     if (t.surface())
@@ -532,6 +533,7 @@ static void Show(Group &g, size_t index, const SkIRect *place = nullptr) noexcep
     }
 
     g.shown = index;
+    ShowDesktop::TabChanged(was, now);
 
     for (auto &m : g.members)
         if (m.get())
@@ -621,6 +623,7 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
             // The one left takes the place of the one leaving
             ToplevelRole &left { *g->members[0].get() };
             g->shown = 0;
+            ShowDesktop::TabChanged(&toplevel, &left);
             Place(left, SkIRect::MakeXYWH(rect.x(), rect.y(), rect.width(), rect.height() - toplevel.titlebarHeight() + left.pendingTitlebarHeight()));
         }
         else if (!g->members.empty())
@@ -664,6 +667,7 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
 
         if (now && now->surface())
         {
+            ShowDesktop::TabChanged(&toplevel, now);
             Place(*now, SkIRect::MakeXYWH(rect.x(), rect.y(), rect.width(), rect.height() - toplevel.titlebarHeight() + now->pendingTitlebarHeight()));
             Repaint(*now);
 

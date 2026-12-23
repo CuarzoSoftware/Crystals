@@ -24,6 +24,9 @@
  * side of its output (left or right) and the windows of each side are spread along it, top to
  * bottom in the order they were.
  *
+ * A group of tabs (see Tabs) is a single window: its shown one with the tab bar above it, and the
+ * dialogs of all of them.
+ *
  * The windows are shown through snapshots (see Snapshot), taken again whenever they draw (so they
  * stay live, like Exposé's), drawn clipped to their output (never on the others) and sliding with
  * their workspace. The windows themselves are hidden and moved far away meanwhile (see
@@ -67,7 +70,11 @@ public:
     static bool HidesSurface(const LSurface *surface) noexcept;
 
     /// Whether frames of @p surface must keep being requested (its snapshot is redrawn).
-    static bool WantsFrames(const LSurface *surface) noexcept { return HidesSurface(surface); }
+    /// Not the hidden tabs of a group (see Tabs): nothing shows them.
+    static bool WantsFrames(const LSurface *surface) noexcept;
+
+    /// A group of tabs shows @p now instead of @p was (only compared): so does its snapshot.
+    static void TabChanged(const ToplevelRole *was, ToplevelRole *now) noexcept;
 
     /// Added to the role position of hidden windows: far away, out of input's reach.
     static SkIPoint ParkOffset(const LSurface *surface) noexcept;

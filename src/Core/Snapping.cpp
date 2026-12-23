@@ -3,6 +3,7 @@
 #include <Core/Log.h>
 #include <Core/Tabs.h>
 #include <Core/Tiling.h>
+#include <Core/Workspaces.h>
 #include <Roles/Surface.h>
 #include <Roles/ToplevelRole.h>
 #include <Seat/Output.h>
@@ -26,6 +27,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -70,11 +72,25 @@ struct Saved
     bool whole() const noexcept { return !left && !right && !top && !bottom; }
 };
 
+// A desktop of an output, and where the lines between its snapped windows are (fractions of its area).
+using Desk = std::pair<LOutput*, UInt32>;
+
+struct Grid
+{
+    Float64 x { 0.5 }, y { 0.5 };
+};
+
 struct State
 {
     Settings settings;
     std::shared_ptr<CZEventSource> watch;
     std::unordered_map<ToplevelRole*, Saved> snapped;
+
+    std::map<Desk, Grid> grids; // Those not in the middle
+
+    // A resize moving a line of the grid
+    CZWeak<ToplevelRole> resizing;
+    bool lineX { false }, lineY { false };
 
     // A move in progress
     CZWeak<ToplevelRole> moving;
@@ -230,21 +246,73 @@ static SkIRect Area(LOutput *output) noexcept
     return SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size());
 }
 
-// Halves and quarters of the available area, with the margins if on.
-static SkIRect Part(LOutput *output, bool left, bool right, bool top, bool bottom) noexcept
+// Where the zones meet: the size of the left and top ones, and of what both sides share.
+struct Cells
+{
+    Int32 margin, left, top, width, height;
+};
+
+static Cells CellsOf(LOutput *output, const Grid &grid) noexcept
+{
+    const Int32 m { s->settings.margins ? MarginSize : 0 };
+    const SkIRect a { Area(output) };
+    const Int32 w { std::max(2, a.width() - 3 * m) }, h { std::max(2, a.height() - 3 * m) };
+    return { m, std::clamp(Int32(std::lround(w * grid.x)), 1, w - 1), std::clamp(Int32(std::lround(h * grid.y)), 1, h - 1), w, h };
+}
+
+// The zones of the available area (halves and quarters if the lines are in the middle), with the margins if on.
+static SkIRect Part(LOutput *output, const Grid &grid, bool left, bool right, bool top, bool bottom) noexcept
 {
     const Int32 m { s->settings.margins ? MarginSize : 0 };
     SkIRect a { Area(output) };
     a.inset(m, m);
-    const Int32 w { (a.width() - m) / 2 }, h { (a.height() - m) / 2 };
+    const Cells cells { CellsOf(output, grid) };
     Int32 x { a.x() }, y { a.y() }, width { a.width() }, height { a.height() };
 
-    if (left)   width = w;
-    if (right)  { x = a.right() - w; width = w; }
-    if (top)    height = h;
-    if (bottom) { y = a.bottom() - h; height = h; }
+    if (left)   width = cells.left;
+    if (right)  { width = cells.width - cells.left; x = a.right() - width; }
+    if (top)    height = cells.top;
+    if (bottom) { height = cells.height - cells.top; y = a.bottom() - height; }
 
     return SkIRect::MakeXYWH(x, y, width, height);
+}
+
+static Grid GridOf(const Desk &desk) noexcept
+{
+    const auto it { s->grids.find(desk) };
+    return it != s->grids.end() ? it->second : Grid {};
+}
+
+static bool OutputExists(const LOutput *output) noexcept
+{
+    const auto &outputs { compositor()->outputs() };
+    return std::find(outputs.begin(), outputs.end(), output) != outputs.end();
+}
+
+static LOutput *OutputOf(const ToplevelRole &toplevel) noexcept;
+
+// Snapped in the grid of that desktop (not filling it all).
+static bool InGrid(const ToplevelRole &toplevel, const Saved &saved, const Desk &desk) noexcept
+{
+    return !saved.whole() && saved.output == desk.first && toplevel.desktopId == desk.second &&
+           toplevel.surface() && OutputOf(toplevel) == desk.first;
+}
+
+// The grid a window dropped on that desktop finds: in the middle again if no other one is seen in it.
+static Grid GridFor(const ToplevelRole &toplevel, const Desk &desk) noexcept
+{
+    for (const auto &[other, saved] : s->snapped)
+        if (other != &toplevel && !other->putAway() && InGrid(*other, saved, desk))
+            return GridOf(desk);
+
+    return {};
+}
+
+// The desktop a window being moved would be dropped on. Only to snap it: it creates the output's workspaces.
+static Desk DropDesk(LOutput *output) noexcept
+{
+    Workspaces *ws { Workspaces::Of(output) };
+    return { output, ws ? ws->desktopId(ws->current()) : 0 };
 }
 
 static bool AltHeld() noexcept
@@ -286,17 +354,17 @@ static void FindTarget(ToplevelRole &toplevel) noexcept
     if (s->settings.edgeTiling && (atLeft || atRight))
     {
         zone[0] = atLeft; zone[1] = atRight; zone[2] = nearTop; zone[3] = nearBottom && !nearTop;
-        rect = Part(output, zone[0], zone[1], zone[2], zone[3]);
+        rect = Part(output, GridFor(toplevel, DropDesk(output)), zone[0], zone[1], zone[2], zone[3]);
     }
     else if (s->settings.menuBarFill && atTop)
-        rect = Part(output, false, false, false, false);
+        rect = Part(output, {}, false, false, false, false);
     else if ((dropOn = Tabs::DropTarget(toplevel, &rect)))
         ; // Onto another window's title bar: it's outlined
     else if (s->settings.altTiling && AltHeld() && full.contains(x, y))
     {
         zone[0] = x < area.x() + area.width() / 2;
         zone[1] = !zone[0];
-        rect = Part(output, zone[0], zone[1], false, false);
+        rect = Part(output, GridFor(toplevel, DropDesk(output)), zone[0], zone[1], false, false);
     }
 
     if (rect.isEmpty())
@@ -349,6 +417,7 @@ static void Restore(ToplevelRole &toplevel, LToplevelMoveSession &session) noexc
 static void PlaceSnapped(ToplevelRole &toplevel, LOutput *output, const SkIRect &rect, bool wait = false) noexcept
 {
     SkIRect place { rect };
+    toplevel.forgetPlaces();
 
     if (Tabs::Grouped(toplevel))
     {
@@ -382,7 +451,120 @@ static void PlaceAll() noexcept
     for (auto &[toplevel, saved] : s->snapped)
         if (toplevel->surface() && toplevel != s->moving.get() && !toplevel->isMaximized() && !toplevel->isFullscreen() &&
             std::find(outputs.begin(), outputs.end(), saved.output) != outputs.end())
-            PlaceSnapped(*toplevel, saved.output, Part(saved.output, saved.left, saved.right, saved.top, saved.bottom));
+            PlaceSnapped(*toplevel, saved.output, Part(saved.output, GridOf({ saved.output, toplevel->desktopId }), saved.left, saved.right, saved.top, saved.bottom));
+}
+
+/* --------------------------------- Resizing --------------------------------- */
+
+// Whether the edges being dragged are on lines of the grid: then it moves them.
+static bool ResizeBegins(ToplevelRole &toplevel, const Saved &saved) noexcept
+{
+    const CZBitset<CZEdge> edges { toplevel.resizeEdges };
+    s->lineX = (saved.left && edges.has(CZEdgeRight)) || (saved.right && edges.has(CZEdgeLeft));
+    s->lineY = (saved.top && edges.has(CZEdgeBottom)) || (saved.bottom && edges.has(CZEdgeTop));
+
+    if ((!s->lineX && !s->lineY) || Tiling::Tiled(toplevel) || !OutputExists(saved.output) ||
+        !InGrid(toplevel, saved, { saved.output, toplevel.desktopId }))
+        return false;
+
+    toplevel.forgetPlaces();
+    s->resizing = &toplevel;
+    return true;
+}
+
+// Every window of the grid where its lines are now. @p ended: also those that already have their size are
+// told it again, the parked tabs follow then (see Tabs).
+static void PlaceGrid(const Desk &desk, bool ended) noexcept
+{
+    const Grid grid { GridOf(desk) };
+
+    for (auto &[toplevel, saved] : s->snapped)
+    {
+        if (!InGrid(*toplevel, saved, desk) || toplevel == s->moving.get() || toplevel->isMaximized() || toplevel->isFullscreen() ||
+            toplevel->pendingConfiguration().windowState.has(CZWinMaximized | CZWinFullscreen))
+            continue;
+
+        SkIRect place { Part(desk.first, grid, saved.left, saved.right, saved.top, saved.bottom) };
+
+        if (Tabs::Grouped(*toplevel))
+        {
+            place.fTop += Tabs::BarSpace(place, desk.first);
+            Tabs::StayHere(*toplevel);
+        }
+
+        const SkISize size { place.width(), std::max(1, place.height() - toplevel->pendingTitlebarHeight()) };
+
+        // The one being resized: its session places it (the edges not dragged stay)
+        if (toplevel == s->resizing.get())
+            toplevel->configureSize(size);
+        else
+            toplevel->placeWithSize(place.topLeft(), size, ended);
+    }
+}
+
+// The pointer moved: the lines go where the window being resized would end, no one below its least.
+static void ResizeMoved(ToplevelRole &toplevel) noexcept
+{
+    const auto own { s->snapped.find(&toplevel) };
+
+    if (own == s->snapped.end() || !OutputExists(own->second.output))
+        return;
+
+    const Saved &saved { own->second };
+    const Desk desk { saved.output, toplevel.desktopId };
+    Grid grid { GridOf(desk) };
+    const Cells cells { CellsOf(desk.first, grid) };
+
+    // With the bar of a group above it
+    const auto barOf = [&](ToplevelRole &t, const Saved &p) {
+        return Tabs::Grouped(t) ? Tabs::BarSpace(Part(desk.first, grid, p.left, p.right, p.top, p.bottom), desk.first) : 0;
+    };
+
+    // The least at each side of the lines
+    Int32 left { 1 }, right { 1 }, top { 1 }, bottom { 1 };
+
+    for (auto &[other, p] : s->snapped)
+    {
+        if (!InGrid(*other, p, desk) || other->putAway())
+            continue;
+
+        const SkISize least { other->leastSize() };
+        const Int32 height { least.height() + barOf(*other, p) };
+
+        if (p.left)   left = std::max(left, least.width());
+        if (p.right)  right = std::max(right, least.width());
+        if (p.top)    top = std::max(top, height);
+        if (p.bottom) bottom = std::max(bottom, height);
+    }
+
+    // What its session asks for, from the pointer. If both sides don't fit, the line stays
+    const SkISize wanted { toplevel.pendingConfiguration().size };
+
+    if (s->lineX && left + right <= cells.width)
+        grid.x = Float64(std::clamp(saved.left ? wanted.width() : cells.width - wanted.width(), left, cells.width - right)) / cells.width;
+
+    if (s->lineY && top + bottom <= cells.height)
+    {
+        const Int32 height { wanted.height() + toplevel.pendingTitlebarHeight() + barOf(toplevel, saved) };
+        grid.y = Float64(std::clamp(saved.top ? height : cells.height - height, top, cells.height - bottom)) / cells.height;
+    }
+
+    s->grids[desk] = grid;
+    PlaceGrid(desk, false);
+}
+
+static void ResizeEnded(ToplevelRole &toplevel) noexcept
+{
+    s->resizing.reset();
+    const auto it { s->snapped.find(&toplevel) };
+
+    if (it != s->snapped.end() && OutputExists(it->second.output))
+        PlaceGrid({ it->second.output, toplevel.desktopId }, true);
+}
+
+bool Snapping::Resizing(ToplevelRole &toplevel) noexcept
+{
+    return s && s->resizing.get() && s->snapped.count(&toplevel);
 }
 
 static void MoveEnded(ToplevelRole &toplevel) noexcept
@@ -422,6 +604,14 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
     Saved &saved { s->snapped[&toplevel] };
     std::fill(std::begin(saved.wasZone), std::end(saved.wasZone), false);
     saved.output = output;
+
+    // Alone in the grid: its lines are in the middle again
+    if (rect != Part(output, {}, false, false, false, false))
+    {
+        const Desk desk { DropDesk(output) };
+        s->grids[desk] = GridFor(toplevel, desk);
+    }
+
     saved.left = zone[0]; saved.right = zone[1]; saved.top = zone[2]; saved.bottom = zone[3];
     PlaceSnapped(toplevel, output, rect, true);
 }
@@ -502,7 +692,7 @@ void Snapping::Fill(ToplevelRole &toplevel, const SkIRect *back) noexcept
 
     saved.left = saved.right = saved.top = saved.bottom = false;
     saved.output = output;
-    PlaceSnapped(shown, output, Part(output, false, false, false, false), !back); // Joining it: with the new tab, now
+    PlaceSnapped(shown, output, Part(output, {}, false, false, false, false), !back); // Joining it: with the new tab, now
 }
 
 void Snapping::Unfill(ToplevelRole &toplevel) noexcept
@@ -526,7 +716,7 @@ void Snapping::Unfill(ToplevelRole &toplevel) noexcept
         saved->left = saved->wasZone[0]; saved->right = saved->wasZone[1]; saved->top = saved->wasZone[2]; saved->bottom = saved->wasZone[3];
         std::fill(std::begin(saved->wasZone), std::end(saved->wasZone), false);
         saved->output = output;
-        PlaceSnapped(shown, output, Part(output, saved->left, saved->right, saved->top, saved->bottom), true);
+        PlaceSnapped(shown, output, Part(output, GridOf({ output, shown.desktopId }), saved->left, saved->right, saved->top, saved->bottom), true);
         return;
     }
 
@@ -569,7 +759,7 @@ bool Snapping::KeepFilled(ToplevelRole &toplevel, LOutput *output) noexcept
         return false;
 
     saved->output = output;
-    PlaceSnapped(toplevel, output, Part(output, false, false, false, false));
+    PlaceSnapped(toplevel, output, Part(output, {}, false, false, false, false));
     return true;
 }
 
@@ -600,10 +790,21 @@ void Snapping::PointerMoved() noexcept
     if (!s)
         return;
 
-    // Resized by hand: no longer snapped
-    for (auto *session : seat()->toplevelResizeSessions())
-        if (session->isActive())
-            s->snapped.erase(static_cast<ToplevelRole*>(session->toplevel()));
+    // Resized by hand: with the others of its grid, or no longer snapped
+    if (!s->resizing.get())
+        for (auto *session : seat()->toplevelResizeSessions())
+            if (auto *toplevel { static_cast<ToplevelRole*>(session->toplevel()) }; session->isActive())
+                if (const auto it { s->snapped.find(toplevel) }; it != s->snapped.end() && !ResizeBegins(*toplevel, it->second))
+                    s->snapped.erase(it);
+
+    if (ToplevelRole *resizing { s->resizing.get() })
+    {
+        // Ended, maybe without a release seen here
+        if (resizing->resizeSession().isActive())
+            ResizeMoved(*resizing);
+        else
+            ResizeEnded(*resizing);
+    }
 
     // A filled group tiled automatically is dragged: back to its tile, or where it's dropped
     for (auto *session : seat()->toplevelMoveSessions())
@@ -616,6 +817,7 @@ void Snapping::PointerMoved() noexcept
             if (auto *toplevel { static_cast<ToplevelRole*>(session->toplevel()) }; session->isActive() && !Tiling::Tiled(*toplevel))
             {
                 s->moving = toplevel;
+                toplevel->forgetPlaces();
                 s->moveStart = cursor()->pos();
                 s->movedFrom = toplevel->surface() ? toplevel->surface()->pos() : SkIPoint {};
                 s->restored = false;
@@ -647,7 +849,7 @@ void Snapping::PointerMoved() noexcept
 
 void Snapping::PointerButton(const CZPointerButtonEvent &e) noexcept
 {
-    if (!s || e.pressed || e.button != BTN_LEFT || !s->moving.get())
+    if (!s || e.pressed || e.button != BTN_LEFT || (!s->moving.get() && !s->resizing.get()))
         return;
 
     // Once the release was handled: the session is stopped by then
@@ -657,6 +859,9 @@ void Snapping::PointerButton(const CZPointerButtonEvent &e) noexcept
 
         if (ToplevelRole *moving { s->moving.get() }; moving && !moving->moveSession().isActive())
             MoveEnded(*moving);
+
+        if (ToplevelRole *resizing { s->resizing.get() }; resizing && !resizing->resizeSession().isActive())
+            ResizeEnded(*resizing);
     });
 }
 

@@ -5,6 +5,7 @@
 #include <Core/Types.h>
 #include <memory>
 #include <chrono>
+#include <deque>
 
 class SSD;
 
@@ -53,6 +54,20 @@ public:
 
     /// Un-maximizes it keeping its current position and size (e.g. to resize it from there).
     void unmaximizeInPlace() noexcept;
+
+    /**
+     * @brief Gives it a size and the place that goes with it, reached once it has drawn at that size
+     *        (e.g. resized along with another window, see Tiling and Snapping).
+     * @param pos   Of the whole window, its title bar included.
+     * @param force Configured even if it's the size it was given last.
+     */
+    void placeWithSize(SkIPoint pos, const SkISize &size, bool force = false) noexcept;
+
+    /// It's placed another way: not where placeWithSize() was taking it.
+    void forgetPlaces() noexcept { m_places.clear(); }
+
+    /// The smallest it can be resized to by hand, its title bar included (all those of its group, see Tabs).
+    SkISize leastSize() const noexcept;
 
     /// Places it on its output once mapped: maximized at the top of the available area, fullscreen
     /// over the output, otherwise centered (title bar included) below the top bar.
@@ -120,6 +135,11 @@ private:
     UInt32 m_fitAttempts { 0 };
     bool m_fitPending { false }; // Configured to fit: place it again once the new size arrives
     void enforceMinSize() noexcept;
+
+    // Where it goes once it applies the configuration with that serial (see placeWithSize())
+    struct Place { UInt32 serial; SkIPoint pos; };
+    std::deque<Place> m_places;
+    void reachPlace() noexcept;
 
     /**
      * Out of fullscreen: back at prevRect (see leaveFullscreen()), kept reachable on the output it

@@ -22,6 +22,11 @@
  * of where the window would land fades in under it. Letting go there snaps it; a snapped window
  * dragged away gets back the size it had before, under the pointer at the same spot of its title bar.
  *
+ * The snapped windows of a desktop share a grid, like the cells of a spreadsheet: a line between left
+ * and right, and one between top and bottom, in the middle at first. Resizing one by an edge on a line
+ * moves the line, and all those at both sides of it are resized along, down to their minimum sizes. One
+ * snapped later takes its place in the grid as it is. Resized by another edge it's no longer snapped.
+ *
  * Maximizing a group of tabs (see Tabs) fills the available area the same way, whatever the settings:
  * only the size changes, its windows don't get the maximized state. Asked again, it goes back.
  *
@@ -37,6 +42,9 @@ public:
 
     /// Whether windows can be grouped as tabs (the Tabs key).
     static bool TabsEnabled() noexcept;
+
+    /// Whether @p toplevel is snapped and a line of the grid is being moved (see above).
+    static bool Resizing(ToplevelRole &toplevel) noexcept;
 
     /// Whether the group of @p toplevel fills the available area (maximized, or dragged to the top edge).
     static bool Filled(ToplevelRole &toplevel) noexcept;

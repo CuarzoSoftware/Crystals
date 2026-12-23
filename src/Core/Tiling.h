@@ -65,9 +65,6 @@ public:
     /// Whether @p toplevel is a tile whose size may be changing with a tiled window being resized.
     static bool Resizing(const ToplevelRole &toplevel) noexcept;
 
-    /// @p toplevel applied a configuration: resized along with another one, it goes to the place for that size.
-    static void Committed(ToplevelRole &toplevel) noexcept;
-
     /// Outputs were added or removed: every window is decided again.
     static void OutputsChanged() noexcept;
 

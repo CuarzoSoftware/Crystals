@@ -1,7 +1,5 @@
 #include <Core/Tiling.h>
 #include <Core/Snapping.h>
-#include <Core/Tabs.h>
-#include <Decorations/SSD.h>
 #include <Core/Crystals.h>
 #include <Core/Log.h>
 #include <Core/Workspaces.h>
@@ -21,12 +19,10 @@
 #include <unistd.h>
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -82,13 +78,6 @@ struct Line
     std::vector<Float64> shares;                // When it began
 };
 
-// Where a window goes once it has the size sent in that configuration.
-struct Arrival
-{
-    UInt32 serial;
-    SkIPoint pos;
-};
-
 struct State
 {
     Settings settings;
@@ -104,7 +93,6 @@ struct State
     std::vector<Line> lines;                    // The ones it moves
     bool treeChanged { false };                 // Meanwhile (e.g. a window was closed): the resize ends
     bool live { false };                        // Laying out while resizing: windows move once they have their size
-    std::unordered_map<ToplevelRole*, std::deque<Arrival>> arriving;
     std::unique_ptr<AKRoundSolidColor> preview;
     Node *dropNode { nullptr };
     Side dropSide { Side::Center };
@@ -337,31 +325,15 @@ static void Place(Node *node, const SkIRect &rect, Int32 gap) noexcept
         return;
     }
 
-    if (!s->live)
+    if (s->live)
     {
-        s->arriving.erase(toplevel);
-        toplevel->surface()->setPos(inner.topLeft());
-        toplevel->configureSize(size);
+        toplevel->placeWithSize(inner.topLeft(), size);
         return;
     }
 
-    if (toplevel->pendingConfiguration().size != size)
-        toplevel->configureSize(size);
-    else if (toplevel->serial() == toplevel->pendingConfiguration().serial)
-    {
-        s->arriving.erase(toplevel);
-        toplevel->surface()->setPos(inner.topLeft());
-        return;
-    }
-
-    // Several in the same configuration: the last one
-    auto &places { s->arriving[toplevel] };
-    const UInt32 serial { toplevel->pendingConfiguration().serial };
-
-    if (!places.empty() && places.back().serial == serial)
-        places.back().pos = inner.topLeft();
-    else
-        places.push_back({ serial, inner.topLeft() });
+    toplevel->forgetPlaces();
+    toplevel->surface()->setPos(inner.topLeft());
+    toplevel->configureSize(size);
 }
 
 // The tree is about to change: the lines of a resize in progress may go away.
@@ -465,7 +437,6 @@ static void Untile(ToplevelRole &toplevel, bool layout = true) noexcept
         return;
 
     TreeChanges();
-    s->arriving.erase(&toplevel);
     Node *leaf { it->second };
     s->where.erase(it);
 
@@ -620,7 +591,6 @@ void Tiling::Activated(ToplevelRole *toplevel) noexcept
 static void Retile() noexcept
 {
     TreeChanges();
-    s->arriving.clear();
     s->roots.clear();
     s->where.clear();
     s->last.clear();
@@ -849,20 +819,9 @@ static Int32 MinLength(Node *node, bool horizontal, Int32 gap) noexcept
 {
     if (node->leaf())
     {
-        ToplevelRole *toplevel { node->window.get() };
-        const SkISize ssd { SSD::MinSize() };
-        Int32 min { horizontal ? ssd.width() : ssd.height() };
-
-        if (toplevel)
-        {
-            const SkISize own { Tabs::MinSize(*toplevel) };
-            min = std::max(min, horizontal ? own.width() : own.height());
-
-            if (!horizontal)
-                min += toplevel->pendingTitlebarHeight();
-        }
-
-        return min + gap;
+        const ToplevelRole *toplevel { node->window.get() };
+        const SkISize least { toplevel ? toplevel->leastSize() : SkISize::Make(1, 1) };
+        return (horizontal ? least.width() : least.height()) + gap;
     }
 
     // Its kids keep their shares
@@ -980,33 +939,6 @@ bool Tiling::Resizing(const ToplevelRole &toplevel) noexcept
     return s && s->settings.enabled && s->resizing.get() && s->where.count(const_cast<ToplevelRole*>(&toplevel));
 }
 
-void Tiling::Committed(ToplevelRole &toplevel) noexcept
-{
-    if (!s)
-        return;
-
-    const auto it { s->arriving.find(&toplevel) };
-
-    if (it == s->arriving.end())
-        return;
-
-    // The place that goes with the size it has now
-    auto &places { it->second };
-    std::optional<SkIPoint> pos;
-
-    while (!places.empty() && places.front().serial <= toplevel.serial())
-    {
-        pos = places.front().pos;
-        places.pop_front();
-    }
-
-    if (places.empty())
-        s->arriving.erase(it);
-
-    if (pos && toplevel.surface() && &toplevel != s->moving.get() && !toplevel.isMaximized() && !toplevel.isFullscreen())
-        toplevel.surface()->setPos(*pos);
-}
-
 void Tiling::PointerButton(const CZPointerButtonEvent &e) noexcept
 {
     if (!s || e.pressed || e.button != BTN_LEFT || (!s->moving.get() && !s->resizing.get()))
@@ -1039,7 +971,6 @@ static void Apply() noexcept
         // Off: the windows stay where they are, free again
         TreeChanges();
         s->resizing.reset();
-        s->arriving.clear();
         s->roots.clear();
         s->where.clear();
         s->last.clear();

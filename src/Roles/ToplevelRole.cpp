@@ -37,6 +37,7 @@
 #include <CZ/Ream/RSurface.h>
 #include <functional>
 #include <algorithm>
+#include <optional>
 
 // Louvre's default constraints, but the bar of its tabs (see Tabs) stays below the top bar too
 static LMargins Constraints(const LToplevelRole &toplevel) noexcept
@@ -536,6 +537,47 @@ void ToplevelRole::unmaximizeInPlace() noexcept
     configureState(pendingConfiguration().windowState & ~CZWinMaximized);
 }
 
+void ToplevelRole::placeWithSize(SkIPoint pos, const SkISize &size, bool force) noexcept
+{
+    if (force || pendingConfiguration().size != size)
+        configureSize(size);
+    else if (serial() == pendingConfiguration().serial)
+    {
+        m_places.clear();
+        surface()->setPos(pos);
+        return;
+    }
+
+    // Several in the same configuration: the last one
+    const UInt32 last { pendingConfiguration().serial };
+
+    if (!m_places.empty() && m_places.back().serial == last)
+        m_places.back().pos = pos;
+    else
+        m_places.push_back({ last, pos });
+}
+
+void ToplevelRole::reachPlace() noexcept
+{
+    std::optional<SkIPoint> pos;
+
+    // The one that goes with the size it has now
+    while (!m_places.empty() && m_places.front().serial <= serial())
+    {
+        pos = m_places.front().pos;
+        m_places.pop_front();
+    }
+
+    if (pos && surface() && !moveSession().isActive() && !isMaximized() && !isFullscreen())
+        surface()->setPos(*pos);
+}
+
+SkISize ToplevelRole::leastSize() const noexcept
+{
+    const SkISize ssd { SSD::MinSize() }, own { Tabs::MinSize(*this) };
+    return { std::max(ssd.width(), own.width()), std::max(ssd.height(), own.height()) + pendingTitlebarHeight() };
+}
+
 void ToplevelRole::placeMapped() noexcept
 {
     auto *surf { surface() };
@@ -724,8 +766,8 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
 
     Workspaces::Sync(*this);
 
-    // Resized along with another tile: at the place that goes with its size
-    Tiling::Committed(*this);
+    // Resized along with another window: at the place that goes with its size
+    reachPlace();
 
     // Tiled if it should be, and back in its tile once restored from maximized or fullscreen
     Tiling::Check(*this);

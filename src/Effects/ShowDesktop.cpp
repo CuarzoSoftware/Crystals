@@ -2,6 +2,7 @@
 #include <Effects/FullscreenAnimation.h>
 #include <Effects/Snapshot.h>
 #include <Effects/Expose.h>
+#include <Core/Tabs.h>
 #include <Core/Workspaces.h>
 #include <Core/Crystals.h>
 #include <Roles/ToplevelRole.h>
@@ -84,7 +85,46 @@ bool ShowDesktop::HidesSurface(const LSurface *surface) noexcept
         return false;
 
     // Its whole tree (subsurfaces, dialogs)
-    return s_showDesktop->find(surface->parent() ? surface->topmostParent() : surface);
+    const LSurface *root { surface->parent() ? surface->topmostParent() : surface };
+
+    // The other tabs of a group too
+    if (root->toplevel())
+        if (const ToplevelRole *shown { Tabs::Shown(static_cast<const ToplevelRole&>(*root->toplevel())) })
+            root = shown->surface();
+
+    return s_showDesktop->find(root);
+}
+
+bool ShowDesktop::WantsFrames(const LSurface *surface) noexcept
+{
+    if (!HidesSurface(surface))
+        return false;
+
+    const LSurface *root { surface };
+
+    while (root->subsurface() && root->parent())
+        root = root->parent();
+
+    return !root->toplevel() || !Tabs::Parked(static_cast<const ToplevelRole&>(*root->toplevel()));
+}
+
+void ShowDesktop::TabChanged(const ToplevelRole *was, ToplevelRole *now) noexcept
+{
+    if (!Active() || was == now)
+        return;
+
+    for (Window &w : s_showDesktop->m_windows)
+        if (w.toplevel.get() == was)
+        {
+            w.toplevel.reset(now);
+            w.dirty = true;
+
+            if (w.output)
+                w.output->repaint();
+        }
+
+    for (Surface *surface : GetSurfaces())
+        surface->view.syncVisibility();
 }
 
 SkIPoint ShowDesktop::ParkOffset(const LSurface *surface) noexcept
@@ -101,22 +141,23 @@ static SkIPoint ContentPos(ToplevelRole &toplevel) noexcept
 }
 
 // The window's frame: its title bar and content (server-side), or its geometry (the client's
-// decorations, without their shadows)
+// decorations, without their shadows), and the bar of its tabs if it has one
 static SkIRect Frame(ToplevelRole &toplevel) noexcept
 {
     const SkIPoint content { ContentPos(toplevel) };
     const Int32 titlebar { toplevel.titlebarHeight() };
     const SkISize size { toplevel.surface()->size() };
 
-    if (titlebar > 0)
-        return SkIRect::MakeXYWH(content.x(), content.y() - titlebar, size.width(), size.height() + titlebar);
-
     const SkIRect &geo { toplevel.windowGeometry() };
+    SkIRect frame;
 
-    if (geo.isEmpty())
-        return SkIRect::MakeXYWH(content.x(), content.y(), size.width(), size.height());
+    if (titlebar > 0 || geo.isEmpty())
+        frame = SkIRect::MakeXYWH(content.x(), content.y() - titlebar, size.width(), size.height() + titlebar);
+    else
+        frame = geo.makeOffset(content);
 
-    return geo.makeOffset(content);
+    frame.fTop -= Tabs::BarAbove(toplevel);
+    return frame;
 }
 
 // What its snapshot covers (besides its shadow margins): the surface and title bar (see Expose)
@@ -186,7 +227,7 @@ bool ShowDesktop::activate() noexcept
     {
         LSurface *s { toplevel->surface() };
 
-        if (!s->mapped() || toplevel->isMinimized() || s->size().isEmpty())
+        if (!s->mapped() || toplevel->putAway() || s->size().isEmpty())
             return;
 
         Window &w { m_windows.emplace_back() };
@@ -197,6 +238,13 @@ bool ShowDesktop::activate() noexcept
 
         for (LToplevelRole *child : toplevel->childToplevels())
             self(static_cast<ToplevelRole*>(child), w.root, output, workspace, self);
+
+        // The dialogs of the group's other tabs go with it
+        if (!root)
+            for (ToplevelRole *tab : Tabs::Members(*toplevel))
+                if (tab != toplevel)
+                    for (LToplevelRole *child : tab->childToplevels())
+                        self(static_cast<ToplevelRole*>(child), w.root, output, workspace, self);
     };
 
     for (LSurfaceLayer l : { LLayerBottom, LLayerMiddle, LLayerTop })
@@ -206,6 +254,10 @@ bool ShowDesktop::activate() noexcept
             auto *toplevel { static_cast<ToplevelRole*>(s->toplevel()) };
 
             if (!toplevel || s->parent() || toplevel->isFullscreen() || FullscreenAnimation::HidesSurface(s))
+                continue;
+
+            // A group of tabs is one window: the shown one
+            if (Tabs::Parked(*toplevel))
                 continue;
 
             // Not while sliding between workspaces
@@ -330,7 +382,7 @@ void ShowDesktop::snapshot(Window &w) noexcept
         return;
 
     const Int32 scale { std::max(1, Int32(std::ceil(w.output->scale()))) };
-    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, nullptr, &w.cache) };
+    auto image { Snapshot::Toplevel(*w.toplevel.get(), scale, w.margins, nullptr, &w.cache, 1.f, Tabs::BarAbove(*w.toplevel.get())) };
 
     if (!image)
         return;
@@ -364,7 +416,7 @@ void ShowDesktop::apply() noexcept
     {
         ToplevelRole *toplevel { w.toplevel.get() };
         const bool shown { toplevel && w.root->toplevel && toplevel->surface()->mapped() &&
-                           !toplevel->isMinimized() && w.node.image() };
+                           !toplevel->putAway() && w.node.image() };
         w.node.setVisible(shown);
 
         if (!shown)
@@ -500,6 +552,8 @@ void ShowDesktop::WindowActivated(ToplevelRole *toplevel) noexcept
     if (!toplevel || !Shown())
         return;
 
+    // A hidden tab of a group (e.g. from the dock): the group comes back with it shown
+    Tabs::Select(*toplevel);
     Leave();
 }
 

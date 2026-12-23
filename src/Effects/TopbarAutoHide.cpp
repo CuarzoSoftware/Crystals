@@ -199,7 +199,7 @@ ToplevelRole *TopbarAutoHide::findFullscreen() const noexcept
     // The fullscreen window of the workspace shown (see Workspaces)
     const Workspaces *ws { m_output.workspaces.get() };
     ToplevelRole *toplevel { ws ? ws->currentFullscreen() : nullptr };
-    return toplevel && !toplevel->isMinimized() && toplevel->surface()->mapped() ? toplevel : nullptr;
+    return toplevel && !toplevel->putAway() && toplevel->surface()->mapped() ? toplevel : nullptr;
 }
 
 void TopbarAutoHide::update() noexcept

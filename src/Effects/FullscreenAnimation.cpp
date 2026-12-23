@@ -91,7 +91,7 @@ void FullscreenAnimation::Begin(ToplevelRole &toplevel, bool entering, LOutput *
     auto &list { Animations() };
     list.remove_if([&toplevel](const auto &a){ return a->m_finished || a->m_toplevel.get() == &toplevel; });
 
-    if (!output || !toplevel.surface() || !toplevel.surface()->mapped() || toplevel.isMinimized())
+    if (!output || !toplevel.surface() || !toplevel.surface()->mapped() || toplevel.putAway())
         return;
 
     list.emplace_back(new FullscreenAnimation(toplevel, entering, output));

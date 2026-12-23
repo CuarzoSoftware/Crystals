@@ -3,6 +3,8 @@
 #include <Core/Crystals.h>
 #include <Core/Events/CZKeyboardKeyEvent.h>
 #include <Core/CZCore.h>
+#include <Core/Tabs.h>
+#include <Roles/ToplevelRole.h>
 #include <Seat/Keyboard.h>
 #include <Core/Volume.h>
 #include <Scene/Scene.h>
@@ -98,6 +100,16 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
     // the desktop shell ignores it), so it only gets the key
     if (!e.isPressed && focus() && (isKeyCodePressed(KEY_LEFTCTRL) || isKeyCodePressed(KEY_RIGHTCTRL)) &&
         (keySymbol(e.code) == XKB_KEY_q || keySymbol(e.code) == XKB_KEY_Q))
+    {
+        sendKeyEvent(e);
+        return;
+    }
+
+    // Ctrl+M: Louvre's default minimizes the focused window itself. In a group, the group is
+    // minimized instead (see Tabs)
+    if (!e.isPressed && focus() && focus()->toplevel() && (isKeyCodePressed(KEY_LEFTCTRL) || isKeyCodePressed(KEY_RIGHTCTRL)) &&
+        (keySymbol(e.code) == XKB_KEY_m || keySymbol(e.code) == XKB_KEY_M) &&
+        Tabs::Minimize(*static_cast<ToplevelRole*>(focus()->toplevel())))
     {
         sendKeyEvent(e);
         return;

@@ -290,7 +290,7 @@ void WindowSwitcher::present() noexcept
         // The app's icon as the dock shows it (its entry found from the window's app id)
         const ABIconKey key { ABIconKey::App(window->appId(), m_iconSize, std::max(1, Int32(std::ceil(output->scale())))) };
         t->icon.setImage(GetCompositor()->assetBroker->icon(key, { pixels, pixels }));
-        t->icon.setOpacity(window->isMinimized() ? MinimizedOpacity : 1.f);
+        t->icon.setOpacity(window->putAway() ? MinimizedOpacity : 1.f);
     }
 
     m_titleBox.layout().setWidth(rowWidth);

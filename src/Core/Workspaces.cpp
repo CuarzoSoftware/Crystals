@@ -1,4 +1,5 @@
 #include <Core/Workspaces.h>
+#include <Core/Snapping.h>
 #include <Core/ShellBus.h>
 #include <Core/CZTimer.h>
 #include <Core/Crystals.h>
@@ -61,7 +62,7 @@ static ToplevelRole *TopmostOfFamily(ToplevelRole *root) noexcept
             if (toplevel == root)
                 return root;
 
-            if (toplevel && s->parent() && s->mapped() && !toplevel->isMinimized() && s->topmostParent() == root->surface())
+            if (toplevel && s->parent() && s->mapped() && !toplevel->putAway() && s->topmostParent() == root->surface())
                 return toplevel;
         }
 
@@ -631,7 +632,7 @@ void Workspaces::activateCurrent(ToplevelRole *preferred) noexcept
             auto *toplevel { static_cast<ToplevelRole*>(s->toplevel()) };
             size_t index;
 
-            if (toplevel && !s->parent() && s->mapped() && !toplevel->isMinimized() && Find(s, &index) == this && index == m_current)
+            if (toplevel && !s->parent() && s->mapped() && !toplevel->putAway() && Find(s, &index) == this && index == m_current)
                 target = toplevel;
         }
     }
@@ -709,7 +710,7 @@ void Workspaces::Sync(ToplevelRole &toplevel) noexcept
     LSurface *s { toplevel.surface() };
 
     // Fullscreen as soon as it's asked to (the slide doesn't wait for the client)
-    const bool wanted { s && s->mapped() && !s->parent() && !toplevel.isMinimized() &&
+    const bool wanted { s && s->mapped() && !s->parent() && !toplevel.putAway() &&
                         toplevel.pendingConfiguration().windowState.has(CZWinFullscreen) &&
                         toplevel.exclusiveOutput() };
 
@@ -742,7 +743,7 @@ void Workspaces::Sync(ToplevelRole &toplevel) noexcept
     else if (!wanted && ws)
     {
         // Back to a window: to the desktop, where it lands. Gone (or minimized): the previous one.
-        const bool unfullscreened { s && s->mapped() && !toplevel.isMinimized() };
+        const bool unfullscreened { s && s->mapped() && !toplevel.putAway() };
         size_t desktop { ws->desktopIndex(toplevel.desktopId) };
 
         if (desktop == SIZE_MAX)
@@ -834,8 +835,6 @@ void Workspaces::Place(const Evacuation &ev) noexcept
 
     Workspaces *ws { Of(target) };
     const UInt32 desktop { ws->defaultDesktop() };
-    const SkIRect avail { SkIRect::MakePtSize(target->pos() + target->availableGeometry().topLeft(), target->availableGeometry().size()) };
-
     for (const auto &w : ev.windows)
     {
         ToplevelRole *toplevel { w.toplevel.get() };
@@ -845,6 +844,7 @@ void Workspaces::Place(const Evacuation &ev) noexcept
 
         LSurface *surface { toplevel->surface() };
         toplevel->desktopId = desktop;
+        const SkIRect avail { toplevel->placeArea(target) };
 
         const bool fullscreen { toplevel->pendingConfiguration().windowState.has(CZWinFullscreen) };
         const bool maximized { toplevel->pendingConfiguration().windowState.has(CZWinMaximized) };
@@ -876,7 +876,7 @@ void Workspaces::Place(const Evacuation &ev) noexcept
             surface->setPos(avail.topLeft());
             toplevel->configureMaximizedSize();
         }
-        else
+        else if (!Snapping::KeepFilled(*toplevel, target)) // A group filling the screen: this one instead
         {
             if (fit != size)
                 toplevel->configureSize(fit);
@@ -1044,7 +1044,7 @@ void Workspaces::restore(const Saved &saved) noexcept
             ToplevelRole *toplevel { space.toplevel.get() };
 
             // Closed, hidden or no longer fullscreen meanwhile
-            if (!toplevel || !toplevel->surface() || !toplevel->surface()->mapped() || toplevel->isMinimized() ||
+            if (!toplevel || !toplevel->surface() || !toplevel->surface()->mapped() || toplevel->putAway() ||
                 !toplevel->pendingConfiguration().windowState.has(CZWinFullscreen))
                 continue;
 

@@ -5,6 +5,7 @@
 #include <Core/Types.h>
 #include <memory>
 #include <chrono>
+#include <deque>
 
 class SSD;
 
@@ -28,6 +29,9 @@ public:
     /// fullscreen (it goes back there).
     UInt32 desktopId { 0 };
 
+    /// The edges dragged by its last resize session (see Tiling)
+    CZBitset<CZEdge> resizeEdges;
+
     /// Wants the user's attention once mapped (see Attention::Request())
     bool attentionPending { false };
 
@@ -44,8 +48,26 @@ public:
     /// configured, not fullscreen): what sizes sent to the client must leave room for.
     Int32 pendingTitlebarHeight() const noexcept;
 
+    /// Where it can go on @p output (global): the available area, less the room above it for the bar of
+    /// its group if it has one (see Tabs). Maximized, it fills it.
+    SkIRect placeArea(const LOutput *output) const noexcept;
+
     /// Un-maximizes it keeping its current position and size (e.g. to resize it from there).
     void unmaximizeInPlace() noexcept;
+
+    /**
+     * @brief Gives it a size and the place that goes with it, reached once it has drawn at that size
+     *        (e.g. resized along with another window, see Tiling and Snapping).
+     * @param pos   Of the whole window, its title bar included.
+     * @param force Configured even if it's the size it was given last.
+     */
+    void placeWithSize(SkIPoint pos, const SkISize &size, bool force = false) noexcept;
+
+    /// It's placed another way: not where placeWithSize() was taking it.
+    void forgetPlaces() noexcept { m_places.clear(); }
+
+    /// The smallest it can be resized to by hand, its title bar included (all those of its group, see Tabs).
+    SkISize leastSize() const noexcept;
 
     /// Places it on its output once mapped: maximized at the top of the available area, fullscreen
     /// over the output, otherwise centered (title bar included) below the top bar.
@@ -57,9 +79,11 @@ public:
     // Rejected while fullscreen (or about to be), whoever asks: the client, a dock, the menus...
     void setMaximizedRequest() override;
     void unsetMaximizedRequest() override;
-    void setMinimizedRequest() override;
+    void setMinimizedRequest() override;    // In a group (see Tabs): the group is
+    void unsetMinimizedRequest() override;
     void setFullscreenRequest(LOutput *preferredOutput) override;
     void unsetFullscreenRequest() override;
+    void startResizeRequest(const CZEvent &triggeringEvent, CZBitset<CZEdge> edge) override;
 
     /// From a dock (foreign toplevel) or an activation token: also leaves Exposé onto it.
     void activateRequest() override;
@@ -85,6 +109,12 @@ public:
      */
     void keepReachable(LOutput *output) noexcept;
 
+    /// Minimized, or waiting in the dock with its group (see Tabs::Minimized()): not seen anywhere.
+    bool putAway() const noexcept;
+
+    /// Its client only allows one width or one height (e.g. dialogs): it can't fill a place given to it.
+    bool fixedSize() const noexcept;
+
 private:
     DecorationMode wantedDecorationMode() const noexcept;
     bool fullscreenLocked() const noexcept { return pendingConfiguration().windowState.has(CZWinFullscreen); }
@@ -105,6 +135,11 @@ private:
     UInt32 m_fitAttempts { 0 };
     bool m_fitPending { false }; // Configured to fit: place it again once the new size arrives
     void enforceMinSize() noexcept;
+
+    // Where it goes once it applies the configuration with that serial (see placeWithSize())
+    struct Place { UInt32 serial; SkIPoint pos; };
+    std::deque<Place> m_places;
+    void reachPlace() noexcept;
 
     /**
      * Out of fullscreen: back at prevRect (see leaveFullscreen()), kept reachable on the output it

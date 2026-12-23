@@ -16,6 +16,7 @@
 #include <Louvre/Seat/LOutput.h>
 #include <Louvre/LCompositor.h>
 #include <Core/Crystals.h>
+#include <Core/Tabs.h>
 #include <Core/Workspaces.h>
 #include <CZ/skia/core/SkColorFilter.h>
 #include <CZ/skia/effects/SkImageFilters.h>
@@ -87,6 +88,7 @@ namespace
             Mix(h, toplevel->titlebarHeight());
             Mix(h, Int64(toplevel->state().windowState.get()));
             Mix(h, Int64(std::hash<std::string>{}(toplevel->title())));
+            Mix(h, Int64(Tabs::BarSignature(*toplevel)));
         }
 
         MixSubsurfaces(h, surface);
@@ -416,7 +418,7 @@ Snapshot::Blur Snapshot::Backdrop(ToplevelRole &toplevel, LOutput *output, Int32
         auto *other { static_cast<ToplevelRole*>(s->toplevel()) };
         size_t otherIndex;
 
-        if (!other || s->parent() || !s->mapped() || other->isMinimized() ||
+        if (!other || s->parent() || !s->mapped() || other->putAway() ||
             Workspaces::Find(s, &otherIndex) != ws || otherIndex != index)
             continue;
 
@@ -597,6 +599,9 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     auto &aux { *s_bake };
     SurfaceView &view { surface.view };
 
+    // The bar of its tabs over its blur, as last shown too
+    const bool bar { Tabs::SnapshotBegins(surface, scale) };
+
     // Not its blur (see above)
     const bool blurVisible { blur && blur->fx.visible() };
 
@@ -713,6 +718,9 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     if (blur)
         blur->fx.setVisible(blurVisible);
 
+    if (bar)
+        Tabs::SnapshotEnds(surface);
+
     if (!ok || !image)
         return nullptr;
 
@@ -738,7 +746,7 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     return backdrop->image();
 }
 
-std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, SkIRect &margins, const Blur *blur, Cache *cache, SkScalar detail) noexcept
+std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, SkIRect &margins, const Blur *blur, Cache *cache, SkScalar detail, Int32 above) noexcept
 {
     auto *surface { static_cast<Surface*>(toplevel.surface()) };
     const Int32 titlebar { toplevel.titlebarHeight() };
@@ -752,6 +760,8 @@ std::shared_ptr<RImage> Snapshot::Toplevel(ToplevelRole &toplevel, Int32 scale, 
     {
         margins = SSDTheme::Margins(toplevel.isActivated());
     }
+
+    margins.fTop = std::max(margins.top(), above);
 
     const SkISize size { surface->size().width() + margins.left() + margins.right(),
                          surface->size().height() + titlebar + margins.top() + margins.bottom() };

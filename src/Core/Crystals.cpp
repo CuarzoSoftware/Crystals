@@ -152,11 +152,12 @@ void Crystals::initialized() noexcept
         });
 
         heaven->onToggleActiveClientMinimized.subscribe(this, [this](){
-            if (auto *tl = seat()->activeToplevel())
+            if (auto *tl = static_cast<ToplevelRole*>(seat()->activeToplevel()))
             {
-                // Through the request: rejected while fullscreen (see ToplevelRole)
-                if (tl->isMinimized())
-                    tl->setMinimized(false);
+                // Through the requests: rejected while fullscreen, and for its group if it's in one
+                // (see ToplevelRole)
+                if (tl->putAway())
+                    tl->unsetMinimizedRequest();
                 else
                     tl->setMinimizedRequest();
             }

@@ -18,6 +18,8 @@
 #include <Louvre/Seat/LKeyboard.h>
 #include <Louvre/Seat/LPointer.h>
 #include <Louvre/Roles/LSurface.h>
+#include <Louvre/Roles/LToplevelMoveSession.h>
+#include <Louvre/Roles/LToplevelResizeSession.h>
 #include <Louvre/Seat/LOutput.h>
 #include <Louvre/Cursor/LCursor.h>
 #include <Decorations/SSD.h>
@@ -35,14 +37,51 @@
 #include <CZ/Ream/RSurface.h>
 #include <functional>
 #include <algorithm>
+#include <optional>
 
-ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params) {}
+// Louvre's default constraints, but the bar of its tabs (see Tabs) stays below the top bar too
+static LMargins Constraints(const LToplevelRole &toplevel) noexcept
+{
+    LOutput *output { cursor()->output() };
+    LMargins constraints { toplevel.calculateConstraintsFromOutput(output) };
+
+    if (output && Tabs::Grouped(static_cast<const ToplevelRole&>(toplevel)))
+    {
+        const SkIPoint area { output->pos() + output->availableGeometry().topLeft() };
+        constraints.top = area.y() + Tabs::BarSpace(SkIRect::MakePtSize(area, { 1, 1 }), output);
+    }
+
+    return constraints;
+}
+
+ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params)
+{
+    // Asked before each update: what's set when a session starts is replaced
+    moveSession().setOnBeforeUpdateCallback([](LToplevelMoveSession *session) {
+        LMargins constraints { Constraints(*session->toplevel()) };
+        constraints.bottom = CZEdgeDisabled;
+        session->setConstraints(constraints);
+    });
+
+    resizeSession().setOnBeforeUpdateCallback([](LToplevelResizeSession *session) {
+        const auto &toplevel { static_cast<const ToplevelRole&>(*session->toplevel()) };
+        session->setConstraints(Constraints(toplevel));
+
+        // Never smaller than the client asks (nor the others of its group), nor than the decorations allow
+        SkISize min { Tabs::MinSize(toplevel) };
+
+        if (toplevel.ssd())
+            min = { std::max(min.width(), SSD::MinSize().width()), std::max(min.height(), SSD::MinSize().height()) };
+
+        session->setMinSize(min);
+    });
+}
 
 ToplevelRole::~ToplevelRole()
 {
     Tiling::Removed(*this);
-    Snapping::Removed(*this);
     Tabs::Removed(*this);
+    Snapping::Removed(*this); // After its group, snapped the same without it
     Workspaces::Removed(*this);
     m_ssd.reset();
 
@@ -54,6 +93,12 @@ LToplevelRole::DecorationMode ToplevelRole::wantedDecorationMode() const noexcep
 {
     // Ours unless the client prefers its own (clients without xdg-decoration stay client-side).
     return preferredDecorationMode() == ClientSide ? ClientSide : ServerSide;
+}
+
+bool ToplevelRole::fixedSize() const noexcept
+{
+    const SkISize min { minSize() }, max { maxSize() };
+    return (max.width() != 0 && max.width() == min.width()) || (max.height() != 0 && max.height() == min.height());
 }
 
 Int32 ToplevelRole::titlebarHeight() const noexcept
@@ -90,6 +135,16 @@ void ToplevelRole::configureAvailableBounds() noexcept
     configureBounds(bounds);
 }
 
+SkIRect ToplevelRole::placeArea(const LOutput *output) const noexcept
+{
+    SkIRect area { SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size()) };
+
+    if (Tabs::Grouped(*this))
+        area.fTop += Tabs::TopBarSpace();
+
+    return area;
+}
+
 void ToplevelRole::configureMaximizedSize() noexcept
 {
     const auto &pending { pendingConfiguration() };
@@ -105,7 +160,7 @@ void ToplevelRole::configureMaximizedSize() noexcept
         return;
 
     // The available area holds the title bar too.
-    SkISize size { exclusiveOutput()->availableGeometry().size() };
+    SkISize size { placeArea(exclusiveOutput()).size() };
     size.fHeight = std::max(1, size.height() - pendingTitlebarHeight());
     configureSize(size);
 }
@@ -152,8 +207,9 @@ void ToplevelRole::configureRequest()
     }
 
     // Landing in another workspace (e.g. the user is in a fullscreen window's): not activated, its
-    // dock icon bounces instead (see Attention)
-    if (!surface()->mapped() && Attention::WouldLeave(*this) && !Attention::IsUserLaunch(appId()))
+    // dock icon bounces instead (see Attention). Also a dialog of a window waiting in the menu bar
+    // with its group: it's hidden with it
+    if (!surface()->mapped() && ((Attention::WouldLeave(*this) && !Attention::IsUserLaunch(appId())) || Tabs::Minimized(surface())))
     {
         configureState(pendingConfiguration().windowState & ~CZWinActivated);
         Attention::Request(*this);
@@ -186,6 +242,14 @@ void ToplevelRole::unsetMaximizedRequest()
     if (fullscreenLocked())
         return;
 
+    // Its group, never itself (see setMaximizedRequest())
+    if (Tabs::Grouped(*this))
+    {
+        Snapping::Unfill(*this);
+        configureState(pendingConfiguration().windowState); // The client expects an answer
+        return;
+    }
+
     LToplevelRole::unsetMaximizedRequest();
 }
 
@@ -194,13 +258,38 @@ void ToplevelRole::setMinimizedRequest()
     if (fullscreenLocked())
         return;
 
-    LToplevelRole::setMinimizedRequest();
+    if (!Tabs::Minimize(*this))
+        LToplevelRole::setMinimizedRequest();
+}
+
+void ToplevelRole::unsetMinimizedRequest()
+{
+    if (!Tabs::Restore(*this))
+        LToplevelRole::unsetMinimizedRequest();
+}
+
+bool ToplevelRole::putAway() const noexcept
+{
+    return isMinimized() || Tabs::Minimized(surface());
 }
 
 void ToplevelRole::setMaximizedRequest()
 {
     if (fullscreenLocked())
         return;
+
+    // In a group: the group fills the available area, its windows don't get the state. They can't
+    // tell, so theirs is always a request to maximize (e.g. their own button): again, it goes back
+    if (Tabs::Grouped(*this))
+    {
+        if (Snapping::Filled(*this))
+            Snapping::Unfill(*this);
+        else
+            Snapping::Fill(*this);
+
+        configureState(pendingConfiguration().windowState); // The client expects an answer
+        return;
+    }
 
     LToplevelRole::setMaximizedRequest();
     configureMaximizedSize();
@@ -217,15 +306,30 @@ void ToplevelRole::setFullscreenRequest(LOutput *preferredOutput)
     if (pendingConfiguration().windowState.has(CZWinFullscreen) || !output)
         return;
 
+    // Out of its group, which stays: later it goes back where the group was, on its own
+    const SkIRect back { Tabs::TakeOut(*this) };
+
     // Snapshot first (as it is), then into its own workspace
     FullscreenAnimation::Begin(*this, true, output);
     LToplevelRole::setFullscreenRequest(output);
+
+    if (!back.isEmpty())
+        prevRect = back;
+
     Workspaces::Sync(*this);
 }
 
 void ToplevelRole::unsetFullscreenRequest()
 {
     leaveFullscreen(true);
+}
+
+void ToplevelRole::startResizeRequest(const CZEvent &triggeringEvent, CZBitset<CZEdge> edge)
+{
+    if (!resizeSession().isActive())
+        resizeEdges = edge;
+
+    LToplevelRole::startResizeRequest(triggeringEvent, edge);
 }
 
 void ToplevelRole::activateRequest()
@@ -237,6 +341,9 @@ void ToplevelRole::activateRequest()
         Attention::Request(*this);
         return;
     }
+
+    // Waiting in the menu bar with its group: it comes back, with this one shown
+    Tabs::Restore(*this, false);
 
     // The windows moved aside come back
     ShowDesktop::WindowActivated(this);
@@ -254,7 +361,7 @@ void ToplevelRole::keepReachable(LOutput *output) noexcept
         return;
 
     const auto &state { pendingConfiguration().windowState };
-    const SkIRect avail { SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size()) };
+    const SkIRect avail { placeArea(output) };
 
     if (state.has(CZWinFullscreen))
     {
@@ -271,6 +378,14 @@ void ToplevelRole::keepReachable(LOutput *output) noexcept
         configureMaximizedSize();
         return;
     }
+
+    // Its group fills the area: the new one
+    if (Snapping::KeepFilled(*this, output))
+        return;
+
+    // Its group is about to go to another place, inside it
+    if (!Tabs::NextPlace(*this).isEmpty())
+        return;
 
     // The size it's about to have if a configuration is on its way (e.g. leaving fullscreen while the
     // top bar comes back: its current size is still the fullscreen one, fitting that would replace
@@ -307,7 +422,7 @@ void ToplevelRole::leaveFullscreen(bool animated) noexcept
     // bar would push past the bottom).
     if (LOutput *output { exclusiveOutput() ? exclusiveOutput() : cursor()->output() })
     {
-        const SkIRect avail { SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size()) };
+        const SkIRect avail { placeArea(output) };
         const Int32 titlebar { pendingConfiguration().decorationMode == ServerSide ? SSDTheme::TitlebarHeight : 0 };
         SkISize size { prevRect.size() };
 
@@ -422,6 +537,47 @@ void ToplevelRole::unmaximizeInPlace() noexcept
     configureState(pendingConfiguration().windowState & ~CZWinMaximized);
 }
 
+void ToplevelRole::placeWithSize(SkIPoint pos, const SkISize &size, bool force) noexcept
+{
+    if (force || pendingConfiguration().size != size)
+        configureSize(size);
+    else if (serial() == pendingConfiguration().serial)
+    {
+        m_places.clear();
+        surface()->setPos(pos);
+        return;
+    }
+
+    // Several in the same configuration: the last one
+    const UInt32 last { pendingConfiguration().serial };
+
+    if (!m_places.empty() && m_places.back().serial == last)
+        m_places.back().pos = pos;
+    else
+        m_places.push_back({ last, pos });
+}
+
+void ToplevelRole::reachPlace() noexcept
+{
+    std::optional<SkIPoint> pos;
+
+    // The one that goes with the size it has now
+    while (!m_places.empty() && m_places.front().serial <= serial())
+    {
+        pos = m_places.front().pos;
+        m_places.pop_front();
+    }
+
+    if (pos && surface() && !moveSession().isActive() && !isMaximized() && !isFullscreen())
+        surface()->setPos(*pos);
+}
+
+SkISize ToplevelRole::leastSize() const noexcept
+{
+    const SkISize ssd { SSD::MinSize() }, own { Tabs::MinSize(*this) };
+    return { std::max(ssd.width(), own.width()), std::max(ssd.height(), own.height()) + pendingTitlebarHeight() };
+}
+
 void ToplevelRole::placeMapped() noexcept
 {
     auto *surf { surface() };
@@ -430,7 +586,7 @@ void ToplevelRole::placeMapped() noexcept
     if (!surf || !output)
         return;
 
-    const SkIRect avail { SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size()) };
+    const SkIRect avail { placeArea(output) };
 
     if (isFullscreen())
     {
@@ -516,7 +672,9 @@ void ToplevelRole::enforceMinSize() noexcept
 
 void ToplevelRole::minimizedChanged()
 {
-    Tabs::MinimizedChanged(*this); // One of a group: the others go or come back with it
+    // One of a group (e.g. from a shortcut of Louvre's): the group is minimized instead
+    if (Tabs::MinimizedChanged(*this))
+        return;
 
     // Like Louvre's default, but minimized windows stay activated: they're drawn as they were (e.g.
     // with their background blur) in their dock thumbnail. Restored without becoming the active
@@ -577,6 +735,14 @@ void ToplevelRole::appIdChanged()
 void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
 {
     LToplevelRole::stateChanged(changes, prev);
+
+    // Maximized just before joining a group, applied after: Louvre raised it and put it at the top of the available area
+    if (changes.has(StateChanged) && isMaximized() && !prev.windowState.has(CZWinMaximized) && exclusiveOutput() && Tabs::Grouped(*this))
+    {
+        surface()->setPos(placeArea(exclusiveOutput()).topLeft());
+        Tabs::RaiseShown(*this);
+    }
+
     updateDecorations();
 
     // (Un)fullscreened: its workspace, and the frame of its new size for the animation
@@ -600,11 +766,17 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
 
     Workspaces::Sync(*this);
 
+    // Resized along with another window: at the place that goes with its size
+    reachPlace();
+
     // Tiled if it should be, and back in its tile once restored from maximized or fullscreen
     Tiling::Check(*this);
 
     if (changes.has(StateChanged) && (isFullscreen() != prev.windowState.has(CZWinFullscreen) || isMaximized() != prev.windowState.has(CZWinMaximized)))
+    {
         Tiling::LayoutAll();
+        Snapping::RoomLeft(); // Restored: whoever took a part of its half may be gone
+    }
 
     Tabs::Update(*this); // Its group's bar follows its size and state
 
@@ -630,7 +802,7 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
     // Decorations shown/hidden while maximized: keep the window (now with or without its title bar)
     // at the top of the available area.
     if (changes.has(DecorationModeChanged) && isMaximized() && !isFullscreen() && exclusiveOutput())
-        surface()->setPos(exclusiveOutput()->pos() + exclusiveOutput()->availableGeometry().topLeft());
+        surface()->setPos(placeArea(exclusiveOutput()).topLeft());
 
     // Activated (new, clicked, or asked by e.g. the dock): it also gets the keyboard focus, which
     // apps (e.g. Qt ones) treat as being the active window.

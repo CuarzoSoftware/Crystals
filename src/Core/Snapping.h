@@ -27,6 +27,9 @@
  * moves the line, and all those at both sides of it are resized along, down to their minimum sizes. One
  * snapped later takes its place in the grid as it is. Resized by another edge it's no longer snapped.
  *
+ * A half is shared: when a window is dropped on one of its quarters, the one filling it takes the other
+ * quarter. The other way around, one dropped on a half with a window in a quarter takes the free one.
+ *
  * Maximizing a group of tabs (see Tabs) fills the available area the same way, whatever the settings:
  * only the size changes, its windows don't get the maximized state. Asked again, it goes back.
  *

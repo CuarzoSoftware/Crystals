@@ -298,14 +298,54 @@ static bool InGrid(const ToplevelRole &toplevel, const Saved &saved, const Desk 
            toplevel.surface() && OutputOf(toplevel) == desk.first;
 }
 
-// The grid a window dropped on that desktop finds: in the middle again if no other one is seen in it.
+// The grid a window dropped on that desktop finds: its lines in the middle again if no other one is seen at them.
 static Grid GridFor(const ToplevelRole &toplevel, const Desk &desk) noexcept
 {
+    Grid grid;
+
     for (const auto &[other, saved] : s->snapped)
         if (other != &toplevel && !other->putAway() && InGrid(*other, saved, desk))
-            return GridOf(desk);
+        {
+            grid.x = GridOf(desk).x;
 
-    return {};
+            if (saved.top || saved.bottom)
+                grid.y = GridOf(desk).y;
+        }
+
+    return grid;
+}
+
+// Whether it's seen in its zone of that desktop, at the left or right side.
+static bool SeenAt(const ToplevelRole &toplevel, const Saved &saved, const Desk &desk, bool left) noexcept
+{
+    return saved.left == left && InGrid(toplevel, saved, desk) && !toplevel.putAway() && !toplevel.isMaximized() && !toplevel.isFullscreen() &&
+           !toplevel.pendingConfiguration().windowState.has(CZWinMaximized | CZWinFullscreen);
+}
+
+// Dropped on a half with a window in only one of its quarters: the other one.
+static void FreeQuarter(const ToplevelRole &toplevel, const Desk &desk, bool (&zone)[4]) noexcept
+{
+    if (zone[2] || zone[3])
+        return;
+
+    bool top { false }, bottom { false };
+
+    for (const auto &[other, saved] : s->snapped)
+        if (other != &toplevel && SeenAt(*other, saved, desk, zone[0]))
+        {
+            // Covered by one filling the half: it goes over it, as if they weren't there
+            if (!saved.top && !saved.bottom)
+                return;
+
+            top |= saved.top;
+            bottom |= saved.bottom;
+        }
+
+    if (top != bottom)
+    {
+        zone[2] = bottom;
+        zone[3] = top;
+    }
 }
 
 // The desktop a window being moved would be dropped on. Only to snap it: it creates the output's workspaces.
@@ -354,7 +394,9 @@ static void FindTarget(ToplevelRole &toplevel) noexcept
     if (s->settings.edgeTiling && (atLeft || atRight))
     {
         zone[0] = atLeft; zone[1] = atRight; zone[2] = nearTop; zone[3] = nearBottom && !nearTop;
-        rect = Part(output, GridFor(toplevel, DropDesk(output)), zone[0], zone[1], zone[2], zone[3]);
+        const Desk desk { DropDesk(output) };
+        FreeQuarter(toplevel, desk, zone);
+        rect = Part(output, GridFor(toplevel, desk), zone[0], zone[1], zone[2], zone[3]);
     }
     else if (s->settings.menuBarFill && atTop)
         rect = Part(output, {}, false, false, false, false);
@@ -364,7 +406,9 @@ static void FindTarget(ToplevelRole &toplevel) noexcept
     {
         zone[0] = x < area.x() + area.width() / 2;
         zone[1] = !zone[0];
-        rect = Part(output, GridFor(toplevel, DropDesk(output)), zone[0], zone[1], false, false);
+        const Desk desk { DropDesk(output) };
+        FreeQuarter(toplevel, desk, zone);
+        rect = Part(output, GridFor(toplevel, desk), zone[0], zone[1], zone[2], zone[3]);
     }
 
     if (rect.isEmpty())
@@ -441,6 +485,28 @@ static void PlaceSnapped(ToplevelRole &toplevel, LOutput *output, const SkIRect 
     // The surface position is the top-left of the whole window, title bar included (see ToplevelRole)
     toplevel.surface()->setPos(place.topLeft());
     toplevel.configureSize(place.width(), std::max(1, place.height() - toplevel.pendingTitlebarHeight()));
+}
+
+// @p toplevel was dropped on a quarter: those filling that half share it, they take the other quarter.
+static void ShareHalf(const ToplevelRole &toplevel, const Desk &desk, const bool (&zone)[4]) noexcept
+{
+    if (!zone[2] && !zone[3])
+        return;
+
+    for (auto &[other, saved] : s->snapped)
+    {
+        if (other == &toplevel || saved.top || saved.bottom || !SeenAt(*other, saved, desk, zone[0]))
+            continue;
+
+        saved.top = zone[3];
+        saved.bottom = zone[2];
+        const SkIRect rect { Part(desk.first, GridOf(desk), saved.left, saved.right, saved.top, saved.bottom) };
+
+        if (Tabs::Grouped(*other))
+            PlaceSnapped(*other, desk.first, rect, true);
+        else
+            other->placeWithSize(rect.topLeft(), SkISize::Make(rect.width(), std::max(1, rect.height() - other->pendingTitlebarHeight())));
+    }
 }
 
 // The settings changed (e.g. the margins): the snapped windows take their place again.
@@ -610,6 +676,7 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
     {
         const Desk desk { DropDesk(output) };
         s->grids[desk] = GridFor(toplevel, desk);
+        ShareHalf(toplevel, desk, zone);
     }
 
     saved.left = zone[0]; saved.right = zone[1]; saved.top = zone[2]; saved.bottom = zone[3];

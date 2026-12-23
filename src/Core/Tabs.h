@@ -23,7 +23,8 @@
  *   shown one when it changes (once the resize ends, if it's by hand), so they're ready at it.
  * - Maximizing any window of a group makes the group fill the available area, the bar above its
  *   windows: like dragging it to the top of the screen, they don't get the maximized state, only
- *   the size (see Snapping::Fill()). Maximizing again takes it back. A maximized window that gets
+ *   the size (see Snapping::Fill()). The group goes there once the shown one has drawn at that size
+ *   (see PlaceWhenReady()). Maximizing again takes it back. A maximized window that gets
  *   tabs loses the state and fills the area this way.
  * - A window asking to be fullscreen leaves its group (see TakeOut()), the group stays. Out of
  *   fullscreen it's a window on its own, where the group was.
@@ -99,6 +100,28 @@ public:
 
     /// The bar's room changed (e.g. the group was snapped at the top of the screen, or away from it).
     static void SetBarSpace(ToplevelRole &toplevel, Int32 space) noexcept;
+
+    /**
+     * @brief Gives the group of @p toplevel, its shown window, another place: it's told its new size
+     *        now, and the group stays as it is until it has it. So it never moves at its old size.
+     * @param rect The window's, its title bar included (global).
+     * @param space See SetBarSpace().
+     */
+    static void PlaceWhenReady(ToplevelRole &toplevel, const SkIRect &rect, Int32 space) noexcept;
+
+    /// Where the group of @p toplevel, its shown window, is about to go (see PlaceWhenReady()). Empty if it isn't.
+    static SkIRect NextPlace(const ToplevelRole &toplevel) noexcept;
+
+    /// The group of @p toplevel no longer goes to the place it was given (see PlaceWhenReady()).
+    static void StayHere(ToplevelRole &toplevel) noexcept;
+
+    /**
+     * @brief The view of @p surface is about to be rendered apart (see Snapshot): the bar over it, if
+     *        any, shows its blur as last on screen (there'd be nothing to blur there).
+     * @return Whether it does: then SnapshotEnds() must be called.
+     */
+    static bool SnapshotBegins(const LSurface &surface, Int32 scale) noexcept;
+    static void SnapshotEnds(const LSurface &surface) noexcept;
 
     /// The smallest content size @p toplevel can be resized to: every window of its group fits in it.
     static SkISize MinSize(const ToplevelRole &toplevel) noexcept;

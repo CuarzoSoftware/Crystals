@@ -374,6 +374,10 @@ void ToplevelRole::keepReachable(LOutput *output) noexcept
     if (Snapping::KeepFilled(*this, output))
         return;
 
+    // Its group is about to go to another place, inside it
+    if (!Tabs::NextPlace(*this).isEmpty())
+        return;
+
     // The size it's about to have if a configuration is on its way (e.g. leaving fullscreen while the
     // top bar comes back: its current size is still the fullscreen one, fitting that would replace
     // the size it's being restored to)

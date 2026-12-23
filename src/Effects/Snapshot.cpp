@@ -599,6 +599,9 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
     auto &aux { *s_bake };
     SurfaceView &view { surface.view };
 
+    // The bar of its tabs over its blur, as last shown too
+    const bool bar { Tabs::SnapshotBegins(surface, scale) };
+
     // Not its blur (see above)
     const bool blurVisible { blur && blur->fx.visible() };
 
@@ -714,6 +717,9 @@ std::shared_ptr<RImage> Snapshot::View(Surface &surface, SkISize size, SkIPoint 
 
     if (blur)
         blur->fx.setVisible(blurVisible);
+
+    if (bar)
+        Tabs::SnapshotEnds(surface);
 
     if (!ok || !image)
         return nullptr;

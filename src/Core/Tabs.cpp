@@ -28,6 +28,10 @@
 #include <AK/Nodes/AKRoundSolidColor.h>
 #include <AK/Nodes/AKSolidColor.h>
 #include <AK/Nodes/AKText.h>
+#include <CZ/Ream/RPainter.h>
+#include <CZ/Ream/RPass.h>
+#include <CZ/Ream/RSurface.h>
+#include <CZ/skia/core/SkCanvas.h>
 #include <AK/Nodes/AKWindowButton.h>
 #include <CZ/AssetBroker/ABCore.h>
 #include <CZ/AssetBroker/ABIconKey.h>
@@ -40,9 +44,13 @@
 #include <string>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <vector>
 
 // The bar (logical px): a rounded strip on its own, apart from the window under it
+// A window that got the size for its group's new place but still draws the old one: how long the group waits for it.
+static constexpr UInt32 LateSizeMs { 400 };
+
 static constexpr Int32 Inset { 4 };             // Around the tabs
 static constexpr Int32 TabHeight { 26 };
 static constexpr Int32 BarH { TabHeight + Inset * 2 };
@@ -94,6 +102,7 @@ struct Bar
 {
     AKContainer root;
     AKBackgroundBlurEffect blur { &root };   // The menu bar's material, clipped to the bar's shape
+    AKImage still { &root };    // The blur as last shown, instead of it in snapshots (see SnapshotBegins())
     std::vector<std::unique_ptr<Tab>> tabs;
     AKRoundSolidColor place { CZAdaptiveColor(SK_ColorTRANSPARENT), CZBorderRadius(ShownRadius), &root }; // Where a dragged tab lands
     AKWindowButton close { AKWindowButton::Close, &root }, minimize { AKWindowButton::Minimize, &root };
@@ -137,6 +146,18 @@ struct Group
     std::string output;             // The name of the one its pile is on (they come and go, see SessionState)
     std::vector<Still> stills;      // One per member
     std::unique_ptr<Pile> pile;
+
+    // Given another place: it goes there once its shown window has the size for it (see PlaceWhenReady())
+    struct Next
+    {
+        SkIRect rect;   // Of the window, its title bar included
+        UInt32 serial;  // Of the configuration that size was sent in
+        SkISize was;    // Its size until then
+    };
+
+    std::optional<Next> next;
+    CZTimer nextTimer;
+
     std::chrono::steady_clock::time_point quietUntil {}; // Just restored: its windows' activations don't switch tabs
 
     ToplevelRole *shownWindow() const noexcept { return shown < members.size() ? members[shown].get() : nullptr; }
@@ -226,6 +247,12 @@ static SkIRect WindowRect(ToplevelRole &t) noexcept
 
     const SkIPoint pos { t.surface()->pos() };
     return SkIRect::MakeXYWH(pos.x(), pos.y(), t.windowGeometry().width(), t.windowGeometry().height() + t.titlebarHeight());
+}
+
+// Where the shown window of the group is, or is about to be (see PlaceWhenReady()).
+static SkIRect GroupRect(const Group &g, ToplevelRole &shown) noexcept
+{
+    return g.next ? g.next->rect : WindowRect(shown);
 }
 
 static LOutput *OutputOfRect(const SkIRect &rect) noexcept
@@ -367,6 +394,13 @@ static void Layout(Group &g) noexcept
         bar.place.setStrokeColor(TabLine);
         bar.place.setStrokeWidth(1);
         bar.place.setVisible(false);
+        bar.still.setPassive();
+        bar.still.setVisible(false);
+        bar.still.layout().setPositionType(YGPositionTypeAbsolute);
+        bar.still.layout().setPosition(YGEdgeLeft, 0.f);
+        bar.still.layout().setPosition(YGEdgeTop, 0.f);
+        bar.still.layout().setWidthPercent(100.f);
+        bar.still.layout().setHeightPercent(100.f);
         bar.root.insertBefore(&view.popups);
     }
 
@@ -505,6 +539,9 @@ static void Show(Group &g, size_t index, const SkIRect *place = nullptr) noexcep
     if (!now)
         return;
 
+    const std::optional<Group::Next> next { g.next };
+    g.next.reset();
+
     if (was && was != now && was->surface() && now->surface())
     {
         // At the same place and size (given when the shown one was just configured: its size is still the old one)
@@ -518,9 +555,17 @@ static void Show(Group &g, size_t index, const SkIRect *place = nullptr) noexcep
     if (was && was != now)
     {
         Snapping::TakesPlace(*was, *now);
-        Snapping::KeepFilled(*now, OutputOfRect(WindowRect(*was))); // The shown one may not be at its size yet
+
+        // On its way to another place: this one goes there instead
+        if (!next)
+            Snapping::KeepFilled(*now, OutputOfRect(WindowRect(*was))); // The shown one may not be at its size yet
+        else
+            Tabs::PlaceWhenReady(*now, next->rect, g.space);
+
         StaysHere(*now);
     }
+    else if (next && was == now)
+        g.next = next;
 
     ShowDesktop::TabChanged(was, now);
 
@@ -539,6 +584,7 @@ static void Dissolve(Group &g, bool activate = true) noexcept
 {
     ToplevelRole *shown { g.shownWindow() };
     const Int32 space { g.space };
+    const SkIRect rect { shown ? GroupRect(g, *shown) : SkIRect {} };
     std::vector<ToplevelRole*> members;
 
     for (auto &m : g.members)
@@ -558,10 +604,7 @@ static void Dissolve(Group &g, bool activate = true) noexcept
     SkIRect whole {};
 
     if (shown && shown->surface() && !shown->isFullscreen())
-    {
-        const SkIRect rect { WindowRect(*shown) };
         whole = SkIRect::MakeXYWH(rect.x(), rect.y() - space, rect.width(), rect.height() + space - shown->titlebarHeight());
-    }
 
     for (ToplevelRole *m : members)
     {
@@ -597,7 +640,7 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
 
     const Int32 index { IndexOf(*g, &toplevel) };
     const bool wasShown { size_t(index) == g->shown };
-    const SkIRect rect { WindowRect(toplevel) };
+    const SkIRect rect { wasShown ? GroupRect(*g, toplevel) : WindowRect(toplevel) };
     g->members.erase(g->members.begin() + index);
 
     if (size_t(index) < g->stills.size())
@@ -647,6 +690,7 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
             if (ToplevelRole *now { g->shownWindow() }; now && now->surface())
             {
                 Snapping::TakesPlace(toplevel, *now);
+                g->next.reset();
                 Place(*now, SkIRect::MakeXYWH(rect.x(), rect.y(), rect.width(), rect.height() - toplevel.titlebarHeight() + now->pendingTitlebarHeight()));
             }
         }
@@ -667,6 +711,7 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
         if (now && now->surface())
         {
             Snapping::TakesPlace(toplevel, *now);
+            g->next.reset();
             ShowDesktop::TabChanged(&toplevel, now);
             Place(*now, SkIRect::MakeXYWH(rect.x(), rect.y(), rect.width(), rect.height() - toplevel.titlebarHeight() + now->pendingTitlebarHeight()));
             Repaint(*now);
@@ -864,6 +909,109 @@ void Tabs::SetBarSpace(ToplevelRole &toplevel, Int32 space) noexcept
     }
 }
 
+// Its shown window has the size for its new place (or won't take it): the group goes there.
+static void Arrive(Group &g) noexcept
+{
+    ToplevelRole *shown { g.shownWindow() };
+
+    if (!g.next || !shown || !shown->surface())
+        return;
+
+    const SkIRect rect { g.next->rect };
+    g.next.reset();
+    g.nextTimer.stop(false);
+
+    // Unless its screen went away meanwhile
+    for (LOutput *o : compositor()->outputs())
+        if (SkIRect::Intersects(o->rect(), rect))
+        {
+            shown->surface()->setPos(rect.topLeft());
+            break;
+        }
+
+    StaysHere(*shown);
+    Layout(g);
+}
+
+void Tabs::PlaceWhenReady(ToplevelRole &toplevel, const SkIRect &rect, Int32 space) noexcept
+{
+    Group *g { GroupOf(&toplevel) };
+
+    if (!g || g->shownWindow() != &toplevel || !toplevel.surface())
+        return;
+
+    g->space = space;
+    g->nextTimer.stop(false);
+    toplevel.configureSize(std::max(1, rect.width()), std::max(1, rect.height() - toplevel.pendingTitlebarHeight()));
+    g->next = Group::Next { rect, toplevel.pendingConfiguration().serial, toplevel.windowGeometry().size() };
+
+    // It has that size already: nothing to wait for
+    if (WindowRect(toplevel).size() == rect.size())
+        Arrive(*g);
+}
+
+SkIRect Tabs::NextPlace(const ToplevelRole &toplevel) noexcept
+{
+    const Group *g { GroupOf(&toplevel) };
+    return g && g->next && g->shownWindow() == &toplevel ? g->next->rect : SkIRect {};
+}
+
+void Tabs::StayHere(ToplevelRole &toplevel) noexcept
+{
+    if (Group *g { GroupOf(&toplevel) })
+    {
+        g->next.reset();
+        g->nextTimer.stop(false);
+    }
+}
+
+bool Tabs::SnapshotBegins(const LSurface &surface, Int32 scale) noexcept
+{
+    auto *toplevel { static_cast<ToplevelRole*>(const_cast<LSurface&>(surface).toplevel()) };
+    Group *g { GroupOf(toplevel) };
+
+    if (!g || g->shownWindow() != toplevel || !g->bar.root.visible() || !g->bar.blur.visible() || g->bar.rect.isEmpty())
+        return false;
+
+    // As last shown. Never shown yet: as rendered there, its tint alone
+    const SkISize px { g->bar.rect.width() * scale, g->bar.rect.height() * scale };
+    auto image { RSurface::Make(px, 1, true) };
+    auto pass { image ? image->beginPass(RPassCap_Painter | RPassCap_SkCanvas) : nullptr };
+
+    if (!pass)
+        return false;
+
+    auto *painter { pass->getPainter() };
+    painter->setBlendMode(RBlendMode::Src);
+    painter->setColor(SK_ColorTRANSPARENT);
+    painter->drawColor(SkRegion(SkIRect::MakeSize(px)));
+
+    SkCanvas &c { *pass->getCanvas() };
+    c.save();
+    c.scale(scale, scale);
+    const bool drawn { g->bar.blur.drawBlurred(c) };
+    c.restore();
+    pass.reset();
+
+    if (!drawn)
+        return false;
+
+    g->bar.still.setImage(image->image());
+    g->bar.still.setVisible(true);
+    g->bar.blur.setVisible(false);
+    return true;
+}
+
+void Tabs::SnapshotEnds(const LSurface &surface) noexcept
+{
+    if (Group *g { GroupOf(static_cast<const ToplevelRole*>(surface.toplevel())) })
+    {
+        g->bar.still.setVisible(false);
+        g->bar.still.setImage(nullptr);
+        g->bar.blur.setVisible(true);
+    }
+}
+
 SkISize Tabs::MinSize(const ToplevelRole &toplevel) noexcept
 {
     SkISize min { toplevel.minSize() };
@@ -940,7 +1088,7 @@ static void SyncSizes(Group &g) noexcept
 {
     ToplevelRole *shown { g.shownWindow() };
 
-    if (!shown || !shown->surface() || g.minimized || g.stillsPending || shown->isFullscreen())
+    if (!shown || !shown->surface() || g.minimized || g.stillsPending || g.next || shown->isFullscreen())
         return;
 
     // Still at an old size (e.g. just shown or snapped, or its resize just ended): once it takes the one it was given
@@ -963,10 +1111,48 @@ static void SyncSizes(Group &g) noexcept
     }
 }
 
+// The shown window drew: a group waiting for its new size goes to its place.
+static void CheckArrival(Group &g, ToplevelRole &shown) noexcept
+{
+    if (!g.next)
+        return;
+
+    // Resized by hand meanwhile: it's where the user wants it
+    if (shown.resizeSession().isActive())
+    {
+        g.next.reset();
+        return;
+    }
+
+    if (shown.serial() < g.next->serial)
+        return;
+
+    if (shown.windowGeometry().size() != g.next->was)
+    {
+        Arrive(g);
+        return;
+    }
+
+    // It got the configuration, but not the size: some draw it a bit later, some can't take it
+    if (!g.nextTimer.running())
+    {
+        Group *group { &g };
+        g.nextTimer.setCallback([group](CZTimer *) {
+            if (!Known(group) || !group->next)
+                return;
+
+            Arrive(*group);
+            SyncSizes(*group);
+        });
+        g.nextTimer.start(LateSizeMs);
+    }
+}
+
 void Tabs::Update(ToplevelRole &toplevel) noexcept
 {
     if (Group *g { GroupOf(&toplevel) }; g && g->shownWindow() == &toplevel)
     {
+        CheckArrival(*g, toplevel);
         Layout(*g);
         SyncSizes(*g);
     }
@@ -1006,7 +1192,7 @@ SkIRect Tabs::TakeOut(ToplevelRole &toplevel) noexcept
 
     if (shown && shown->surface())
     {
-        const SkIRect rect { WindowRect(*shown) };
+        const SkIRect rect { GroupRect(*g, *shown) };
 
         if (back.isEmpty())
             back = SkIRect::MakeXYWH(rect.x(), rect.y(), rect.width(), std::max(1, rect.height() - toplevel.titlebarHeight()));
@@ -1525,7 +1711,8 @@ static void RestoreGroup(Group &g, ToplevelRole *front, bool activate) noexcept
     {
         if (was && was->surface() && front->surface())
         {
-            Place(*front, WindowRect(*was));
+            Place(*front, GroupRect(g, *was));
+            g.next.reset();
             front->desktopId = was->desktopId;
         }
 
@@ -1543,6 +1730,7 @@ static void RestoreGroup(Group &g, ToplevelRole *front, bool activate) noexcept
 
     WindowsChanged(g);
     Layout(g);
+    SyncSizes(g); // It may have changed meanwhile
     LayoutPiles();
 
     if (!shown.get() || !shown.get()->surface())

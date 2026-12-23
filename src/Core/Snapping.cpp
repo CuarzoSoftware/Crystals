@@ -325,6 +325,7 @@ static void Restore(ToplevelRole &toplevel, LToplevelMoveSession &session) noexc
 
     const SkISize was { it->second.size };
     s->movedFrom = it->second.pos;
+    Tabs::StayHere(toplevel);
     s->snapped.erase(it);
 
     const SkPoint pointer { cursor()->pos() };
@@ -344,7 +345,8 @@ static void Restore(ToplevelRole &toplevel, LToplevelMoveSession &session) noexc
 }
 
 // In its place: the zone's part of the area, less the bar of its group if it has one.
-static void PlaceSnapped(ToplevelRole &toplevel, LOutput *output, const SkIRect &rect) noexcept
+// @p wait: a group goes there once it has the size (see Tabs::PlaceWhenReady()).
+static void PlaceSnapped(ToplevelRole &toplevel, LOutput *output, const SkIRect &rect, bool wait = false) noexcept
 {
     SkIRect place { rect };
 
@@ -352,6 +354,18 @@ static void PlaceSnapped(ToplevelRole &toplevel, LOutput *output, const SkIRect 
     {
         const Int32 space { Tabs::BarSpace(rect, output) };
         place = SkIRect::MakeLTRB(rect.left(), rect.top() + space, rect.right(), rect.bottom());
+
+        if (wait)
+        {
+            Tabs::PlaceWhenReady(toplevel, place, space);
+            return;
+        }
+
+        // On its way there already
+        if (Tabs::NextPlace(toplevel) == place)
+            return;
+
+        Tabs::StayHere(toplevel);
         Tabs::SetBarSpace(toplevel, space);
     }
 
@@ -389,7 +403,10 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
 
     // A group moved freely (not just clicked where it's snapped): its bar right above its window
     if (rect.isEmpty() && Tabs::Grouped(toplevel) && !s->snapped.count(&toplevel))
+    {
+        Tabs::StayHere(toplevel);
         Tabs::SetBarSpace(toplevel, Tabs::BarHeight());
+    }
 
     if (rect.isEmpty() || !toplevel.surface() || toplevel.isMaximized() || toplevel.isFullscreen())
         return;
@@ -406,7 +423,7 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
     std::fill(std::begin(saved.wasZone), std::end(saved.wasZone), false);
     saved.output = output;
     saved.left = zone[0]; saved.right = zone[1]; saved.top = zone[2]; saved.bottom = zone[3];
-    PlaceSnapped(toplevel, output, rect);
+    PlaceSnapped(toplevel, output, rect, true);
 }
 
 /* --------------------------------- Filled groups --------------------------------- */
@@ -469,9 +486,12 @@ void Snapping::Fill(ToplevelRole &toplevel, const SkIRect *back) noexcept
 
     if (fresh || back)
     {
-        saved.pos = back ? back->topLeft() : shown.surface()->pos();
-        saved.size = back ? back->size() : shown.windowGeometry().size();
+        // Where it is, or was about to be
+        const SkIRect next { Tabs::NextPlace(shown) };
         saved.titlebar = shown.pendingTitlebarHeight();
+        saved.pos = back ? back->topLeft() : next.isEmpty() ? shown.surface()->pos() : next.topLeft();
+        saved.size = back ? back->size() : next.isEmpty() ? shown.windowGeometry().size()
+                                                          : SkISize::Make(next.width(), std::max(1, next.height() - saved.titlebar));
     }
     else if (!saved.whole())
     {
@@ -482,7 +502,7 @@ void Snapping::Fill(ToplevelRole &toplevel, const SkIRect *back) noexcept
 
     saved.left = saved.right = saved.top = saved.bottom = false;
     saved.output = output;
-    PlaceSnapped(shown, output, Part(output, false, false, false, false));
+    PlaceSnapped(shown, output, Part(output, false, false, false, false), !back); // Joining it: with the new tab, now
 }
 
 void Snapping::Unfill(ToplevelRole &toplevel) noexcept
@@ -506,7 +526,16 @@ void Snapping::Unfill(ToplevelRole &toplevel) noexcept
         saved->left = saved->wasZone[0]; saved->right = saved->wasZone[1]; saved->top = saved->wasZone[2]; saved->bottom = saved->wasZone[3];
         std::fill(std::begin(saved->wasZone), std::end(saved->wasZone), false);
         saved->output = output;
-        PlaceSnapped(shown, output, Part(output, saved->left, saved->right, saved->top, saved->bottom));
+        PlaceSnapped(shown, output, Part(output, saved->left, saved->right, saved->top, saved->bottom), true);
+        return;
+    }
+
+    // Back in its tile
+    if (Tiling::Tiled(shown))
+    {
+        s->snapped.erase(&shown);
+        Tabs::StayHere(shown);
+        Tabs::SetBarSpace(shown, Tabs::BarHeight());
         Tiling::LayoutAll();
         return;
     }
@@ -529,10 +558,7 @@ void Snapping::Unfill(ToplevelRole &toplevel) noexcept
 
     pos.fX = std::clamp(pos.x(), avail.x(), std::max(avail.x(), avail.right() - size.width()));
     pos.fY = std::clamp(pos.y(), avail.y(), std::max(avail.y(), avail.bottom() - size.height() - titlebar));
-    shown.surface()->setPos(pos);
-    shown.configureSize(size);
-    Tabs::SetBarSpace(shown, Tabs::BarHeight());
-    Tiling::LayoutAll(); // Back in its tile, if it has one
+    Tabs::PlaceWhenReady(shown, SkIRect::MakeXYWH(pos.x(), pos.y(), size.width(), size.height() + titlebar), Tabs::BarHeight());
 }
 
 bool Snapping::KeepFilled(ToplevelRole &toplevel, LOutput *output) noexcept

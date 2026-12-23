@@ -6,7 +6,6 @@
 #include <Core/CZWeak.h>
 #include <Core/CZSpringAnimation.h>
 #include <Core/CZLinearAnimation.h>
-#include <list>
 #include <unordered_map>
 #include <unordered_set>
 #include <Core/Events/CZKeyboardKeyEvent.h>
@@ -14,7 +13,6 @@
 #include <AK/Nodes/AKContainer.h>
 #include <AK/Nodes/AKImage.h>
 #include <AK/Nodes/AKSolidColor.h>
-#include <AK/Nodes/AKSubScene.h>
 #include <AK/Nodes/AKOutline.h>
 #include <AK/Effects/AKBackgroundBlurEffect.h>
 #include <AK/Effects/AKEdgeShadow.h>
@@ -46,7 +44,9 @@
  *   isn't animated: it shows up in its place, on top, while the others go back (see LeaveForNew()).
  * - Hovering a window outlines it (its geometry, not client-drawn shadows) and shows a close button
  *   on its corner (asks it to close); dragging it onto another desktop's thumbnail moves it there
- *   (elsewhere: back where it was).
+ *   (elsewhere: back where it was). Dragged, it stays opaque, and near the bar it shrinks (around
+ *   the pointer) to the size it has in the thumbnails, as in macOS. Dropped on a thumbnail, it flies
+ *   to where it's shown in it, and only then moves there (see DropMs).
  * - A sideways three finger swipe (or Ctrl+Super+Left/Right) switches workspaces meanwhile: each
  *   workspace's windows are laid out on their own and slide with it (the bar stays, its outline
  *   follows the current one).
@@ -54,9 +54,13 @@
  *   first desktop stays first); a click (no drag) grows into the workspace.
  * - A plus button on the right of the bar adds a desktop workspace: hovering it peeks the new
  *   desktop in from the edge, a click grows it into the last slot (the others making room).
+ * - Too many workspaces to fit beside the plus button: the thumbnails get smaller (the bar keeps its
+ *   height), see ThumbsLayout().
  * - Hovering a workspace's thumbnail, or the bar above or below it (not the first desktop's), shows a
  *   close button on its corner: the workspace
  *   is removed, its window leaving fullscreen (back to the desktop). The desktop can't be removed.
+ *   Its thumbnail just goes: the others move (and resize) to stay centered, as in macOS (see
+ *   BarMoveMs; also when a workspace goes away by itself, e.g. its window left fullscreen).
  * - The dock keeps working: it's shown while Exposé is (Shelf hides it again if it auto-hides),
  *   told through the session bus (org.cuarzo.Crystals ExposeChanged(b shown, s output name) on
  *   /org/cuarzo/Crystals, the dock of that output),
@@ -130,11 +134,16 @@ public:
     /// The plus button: just the sign (no circle).
     static constexpr Int32 PlusIconSize { 34 };
 
-    /// A window being dragged (to another desktop) is see-through.
-    static constexpr SkScalar DraggedOpacity { 0.5f };
+    /// A window being dragged shrinks to its size in the thumbnails as the pointer nears the bar:
+    /// from this far below the bar (a fraction of its height), fully once over it.
+    static constexpr SkScalar DragShrinkReach { 1.5f };
 
-    /// A removed workspace's thumbnail shrinking and fading out.
-    static constexpr UInt32 RemoveMs { 260 };
+    /// A window dropped on a thumbnail flying to where it'll be shown in it.
+    static constexpr UInt32 DropMs { 220 };
+
+    /// The bar's thumbnails moving (and resizing) to their new places once it's rebuilt, e.g. a
+    /// workspace removed: the others stay centered.
+    static constexpr UInt32 BarMoveMs { 300 };
 
     /// Whether @p surface is hidden (a window shown through its snapshot).
     static bool HidesSurface(const LSurface *surface) noexcept;
@@ -238,6 +247,8 @@ private:
     struct Thumb
     {
         size_t workspace { 0 };
+        UInt32 desktopId { 0 };             // Its workspace, across rebuilds (indexes change): a desktop's id,
+        const void *fullscreen { nullptr }; // or its fullscreen window (only compared)
         SkRect rect {};           // In the bar
         AKContainer box { YGFlexDirectionColumn, false };
         AKSolidColor fill { CZAdaptiveColor(SK_ColorBLACK) }; // Behind (fullscreen ones: black)
@@ -268,6 +279,7 @@ private:
         std::vector<SkScalar> slots;
         SkScalar thumbWidth { 0.f };
         SkScalar thumbHeight { 0.f };
+        SkScalar thumbY { 0.f };  // In the bar (smaller ones are centered in its height)
 
         // The desktop's picture and top bar (for the desktops' thumbnails and the peek)
         std::shared_ptr<RImage> desktopImage, topbarImage;
@@ -351,30 +363,42 @@ private:
     void placeWindowOutline() noexcept;
     void dragWindowTo(const SkPoint &pos) noexcept;
     void endWindowPress(bool released) noexcept;
+    SkRect m_dragRect {};          // Where the dragged window is (title bar + content, global)
+
+    /// Places a window that left the layout (dragged or dropped) at @p rect, its shadow scaled with it.
+    void placeLoose(Window &w, const SkRect &rect) noexcept;
+
+    // A window dropped on another desktop's thumbnail: flies to where it'll be shown in it (see
+    // DropMs), then moves there (finishDrop()). Anything rebuilding meanwhile moves it right away
+    Window *m_dropWindow { nullptr };
+    UInt32 m_dropDesktopId { 0 };
+    SkRect m_dropFrom {}, m_dropTo {};
+    CZLinearAnimation m_dropAnim;
+
+    // The bar's thumbnails moving from where they were to where they are once rebuilt (see BarMoveMs)
+    struct BarMove { Screen *screen; Thumb *thumb; SkRect from, to; };
+    std::vector<BarMove> m_barMoves;
+    CZLinearAnimation m_barAnim;
+    void barStep(Float64 t) noexcept;
+    void finishBarMoves() noexcept; // Right where they go (e.g. one of them grows or is dragged)
+    void dropStep(Float64 t) noexcept;
+    bool commitDrop() noexcept;   // Moves it (returns false if none was flying)
+    void finishDrop() noexcept;   // Moves it and rebuilds
 
     // Adding a desktop (see the plus button)
     void setPlusHovered(Screen &screen, bool hovered) noexcept;
     void addDesktop(Screen &screen) noexcept;
     void addStep(Float64 t) noexcept;
     Screen *m_addScreen { nullptr };
-    std::vector<std::pair<Thumb*, std::pair<SkScalar, SkScalar>>> m_addMoves; // From/to x
+    std::vector<std::pair<Thumb*, std::pair<SkRect, SkRect>>> m_addMoves; // From/to (smaller if they no longer fit)
     SkRect m_addFrom {}, m_addTo {};
     CZLinearAnimation m_addAnim;
     void placeThumb(Thumb &thumb, SkScalar x) noexcept;
+
+    /// Places @p thumb at @p rect (in the bar), its windows scaled with it (see placeThumbWindows()).
+    void placeThumbRect(Screen &screen, Thumb &thumb, const SkRect &rect) noexcept;
     std::vector<Thumb*> shownThumbs(Screen &screen) noexcept;
 
-    // A removed workspace's thumbnail (a copy: the bar is rebuilt), shrinking and fading out
-    struct Removed
-    {
-        SkRect rect {};                      // Global, where it was
-        AKSubScene box;                      // Faded as a single picture: nothing behind shows through
-        AKSolidColor fill { CZAdaptiveColor(SK_ColorBLACK) };
-        std::list<AKImage> images;           // As last shown: the desktop, its windows and the top bar
-        CZLinearAnimation anim;
-        bool done { false };
-    };
-    std::list<std::unique_ptr<Removed>> m_removed;
-    void animateRemoval(Screen &screen, Thumb &thumb) noexcept;
     bool m_rebuildPending { false };
     std::unordered_map<Int32, std::shared_ptr<RImage>> m_closeShadows; // By scale (see layoutScreen())
 

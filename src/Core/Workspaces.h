@@ -293,6 +293,10 @@ public:
     /// Whether it's sliding (or being swiped).
     bool moving() const noexcept;
 
+    /// Whether Desk's mirrors are shown (see updateDeskImage()): while sliding, and while the screen
+    /// isn't on the current workspace yet (e.g. Exposé growing a thumbnail into it, see jumpTo()).
+    bool mirrorsDesk() const noexcept { return moving() || m_pos != Float64(m_current); }
+
     /// Whether it's being swiped (following the fingers).
     bool swiping() const noexcept { return m_swiping; }
 

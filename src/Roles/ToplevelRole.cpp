@@ -206,8 +206,9 @@ void ToplevelRole::configureRequest()
     }
 
     // Landing in another workspace (e.g. the user is in a fullscreen window's): not activated, its
-    // dock icon bounces instead (see Attention)
-    if (!surface()->mapped() && Attention::WouldLeave(*this) && !Attention::IsUserLaunch(appId()))
+    // dock icon bounces instead (see Attention). Also a dialog of a window waiting in the menu bar
+    // with its group: it's hidden with it
+    if (!surface()->mapped() && ((Attention::WouldLeave(*this) && !Attention::IsUserLaunch(appId())) || Tabs::Minimized(surface())))
     {
         configureState(pendingConfiguration().windowState & ~CZWinActivated);
         Attention::Request(*this);
@@ -253,7 +254,19 @@ void ToplevelRole::setMinimizedRequest()
     if (fullscreenLocked())
         return;
 
-    LToplevelRole::setMinimizedRequest();
+    if (!Tabs::Minimize(*this))
+        LToplevelRole::setMinimizedRequest();
+}
+
+void ToplevelRole::unsetMinimizedRequest()
+{
+    if (!Tabs::Restore(*this))
+        LToplevelRole::unsetMinimizedRequest();
+}
+
+bool ToplevelRole::putAway() const noexcept
+{
+    return isMinimized() || Tabs::Minimized(surface());
 }
 
 void ToplevelRole::setMaximizedRequest()
@@ -296,6 +309,9 @@ void ToplevelRole::activateRequest()
         Attention::Request(*this);
         return;
     }
+
+    // Waiting in the menu bar with its group: it comes back, with this one shown
+    Tabs::Restore(*this, false);
 
     // The windows moved aside come back
     ShowDesktop::WindowActivated(this);
@@ -576,7 +592,9 @@ void ToplevelRole::enforceMinSize() noexcept
 
 void ToplevelRole::minimizedChanged()
 {
-    Tabs::MinimizedChanged(*this); // One of a group: the others go or come back with it
+    // One of a group (e.g. from a shortcut of Louvre's): the group is minimized instead
+    if (Tabs::MinimizedChanged(*this))
+        return;
 
     // Like Louvre's default, but minimized windows stay activated: they're drawn as they were (e.g.
     // with their background blur) in their dock thumbnail. Restored without becoming the active

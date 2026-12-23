@@ -192,7 +192,7 @@ static bool Tileable(ToplevelRole &toplevel) noexcept
 {
     LSurface *surface { toplevel.surface() };
 
-    if (!surface || !surface->mapped() || surface->parent() || toplevel.isMinimized() || toplevel.desktopId == 0)
+    if (!surface || !surface->mapped() || surface->parent() || toplevel.putAway() || toplevel.desktopId == 0)
         return false;
 
     // Fixed size ones (e.g. dialogs of their own) can't fill a tile

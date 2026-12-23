@@ -400,7 +400,7 @@ void Expose::build() noexcept
         {
             auto *toplevel { static_cast<ToplevelRole*>(s->toplevel()) };
 
-            if (!toplevel || s->parent() || !s->mapped() || toplevel->isMinimized() || s->size().isEmpty())
+            if (!toplevel || s->parent() || !s->mapped() || toplevel->putAway() || s->size().isEmpty())
                 continue;
 
             size_t index;

@@ -335,12 +335,12 @@ void SurfaceView::syncSrcRect() noexcept
 
 bool SurfaceView::shown() const noexcept
 {
-    const auto isMinimized { surface.toplevel() && surface.toplevel()->isMinimized() };
+    const bool putAway { surface.toplevel() && static_cast<const ToplevelRole*>(surface.toplevel())->putAway() };
 
     return
         surface.mapped() &&
         !surface.cursorRole() &&
-        !isMinimized &&
+        !putAway &&
         !MinimizeAnimation::HidesSurface(&surface) && // Unminimizing: the animation shows it
         !TopbarAutoHide::HidesSurface(&surface) &&    // A top bar hidden by a fullscreen window
         !Workspaces::HidesSurface(&surface) &&        // Its workspace is out of view

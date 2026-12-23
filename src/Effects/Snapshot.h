@@ -105,9 +105,10 @@ namespace Snapshot
      *
      * @param margins Set to the shadow's room around the window (title bar + content) in the image.
      * @param blur    If set, drawn under it instead of its current blurred background (see View()).
+     * @param above   Room over the window at least (e.g. for the bar of its tabs, see Tabs).
      */
     std::shared_ptr<RImage> Toplevel(ToplevelRole &toplevel, Int32 scale, SkIRect &margins, const Blur *blur = nullptr,
-                                     Cache *cache = nullptr, SkScalar detail = 1.f) noexcept;
+                                     Cache *cache = nullptr, SkScalar detail = 1.f, Int32 above = 0) noexcept;
 
     /**
      * @brief The view of @p surface (with its mapped subsurfaces, even if hidden with it) at

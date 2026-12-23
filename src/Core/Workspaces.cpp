@@ -61,7 +61,7 @@ static ToplevelRole *TopmostOfFamily(ToplevelRole *root) noexcept
             if (toplevel == root)
                 return root;
 
-            if (toplevel && s->parent() && s->mapped() && !toplevel->isMinimized() && s->topmostParent() == root->surface())
+            if (toplevel && s->parent() && s->mapped() && !toplevel->putAway() && s->topmostParent() == root->surface())
                 return toplevel;
         }
 
@@ -631,7 +631,7 @@ void Workspaces::activateCurrent(ToplevelRole *preferred) noexcept
             auto *toplevel { static_cast<ToplevelRole*>(s->toplevel()) };
             size_t index;
 
-            if (toplevel && !s->parent() && s->mapped() && !toplevel->isMinimized() && Find(s, &index) == this && index == m_current)
+            if (toplevel && !s->parent() && s->mapped() && !toplevel->putAway() && Find(s, &index) == this && index == m_current)
                 target = toplevel;
         }
     }
@@ -709,7 +709,7 @@ void Workspaces::Sync(ToplevelRole &toplevel) noexcept
     LSurface *s { toplevel.surface() };
 
     // Fullscreen as soon as it's asked to (the slide doesn't wait for the client)
-    const bool wanted { s && s->mapped() && !s->parent() && !toplevel.isMinimized() &&
+    const bool wanted { s && s->mapped() && !s->parent() && !toplevel.putAway() &&
                         toplevel.pendingConfiguration().windowState.has(CZWinFullscreen) &&
                         toplevel.exclusiveOutput() };
 
@@ -742,7 +742,7 @@ void Workspaces::Sync(ToplevelRole &toplevel) noexcept
     else if (!wanted && ws)
     {
         // Back to a window: to the desktop, where it lands. Gone (or minimized): the previous one.
-        const bool unfullscreened { s && s->mapped() && !toplevel.isMinimized() };
+        const bool unfullscreened { s && s->mapped() && !toplevel.putAway() };
         size_t desktop { ws->desktopIndex(toplevel.desktopId) };
 
         if (desktop == SIZE_MAX)
@@ -1043,7 +1043,7 @@ void Workspaces::restore(const Saved &saved) noexcept
             ToplevelRole *toplevel { space.toplevel.get() };
 
             // Closed, hidden or no longer fullscreen meanwhile
-            if (!toplevel || !toplevel->surface() || !toplevel->surface()->mapped() || toplevel->isMinimized() ||
+            if (!toplevel || !toplevel->surface() || !toplevel->surface()->mapped() || toplevel->putAway() ||
                 !toplevel->pendingConfiguration().windowState.has(CZWinFullscreen))
                 continue;
 

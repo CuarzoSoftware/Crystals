@@ -553,7 +553,7 @@ static bool HitTree(LSurface *root, const LSurface *target, SkIPoint p, SSD::Hit
 
     if (toplevel)
     {
-        if (toplevel->isMinimized())
+        if (toplevel->putAway())
             return false;
 
         const auto &children { toplevel->childToplevels() };

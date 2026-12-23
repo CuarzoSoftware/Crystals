@@ -61,7 +61,8 @@ public:
     // Rejected while fullscreen (or about to be), whoever asks: the client, a dock, the menus...
     void setMaximizedRequest() override;
     void unsetMaximizedRequest() override;
-    void setMinimizedRequest() override;
+    void setMinimizedRequest() override;    // In a group (see Tabs): the group is
+    void unsetMinimizedRequest() override;
     void setFullscreenRequest(LOutput *preferredOutput) override;
     void unsetFullscreenRequest() override;
 
@@ -88,6 +89,9 @@ public:
      *        they're always reachable. Not while being moved or resized.
      */
     void keepReachable(LOutput *output) noexcept;
+
+    /// Minimized, or waiting in the menu bar with its group (see Tabs::Minimized()): not seen anywhere.
+    bool putAway() const noexcept;
 
     /// Its client only allows one width or one height (e.g. dialogs): it can't fill a place given to it.
     bool fixedSize() const noexcept;

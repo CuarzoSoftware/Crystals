@@ -6,6 +6,7 @@
 #include <Roles/ToplevelRole.h>
 #include <Decorations/SSD.h>
 #include <Decorations/SSDTheme.h>
+#include <Core/Tabs.h>
 #include <Scene/Scene.h>
 #include <Seat/Output.h>
 #include <AK/AKScene.h>
@@ -35,11 +36,11 @@ void MinimizeAnimation::Clear() noexcept
     Animations().clear();
 }
 
-void MinimizeAnimation::Start(LToplevelRole &toplevel, bool minimizing) noexcept
+void MinimizeAnimation::Start(LToplevelRole &toplevel, bool minimizing, const SkRect &spot) noexcept
 {
     auto &list { Animations() };
     list.remove_if([&toplevel](const auto &a){ return a->m_toplevel == &toplevel; });
-    list.emplace_back(new MinimizeAnimation(toplevel, minimizing));
+    list.emplace_back(new MinimizeAnimation(toplevel, minimizing, spot));
 }
 
 void MinimizeAnimation::StartFrom(LToplevelRole &toplevel, const SkRect &source) noexcept
@@ -244,7 +245,8 @@ bool MinimizeAnimation::bake(Output &output) noexcept
         backdrop = Snapshot::Backdrop(toplevel, destination, scale);
     }
 
-    auto image { Snapshot::Toplevel(toplevel, scale, m_margins, backdrop.image ? &backdrop : nullptr) };
+    auto image { Snapshot::Toplevel(toplevel, scale, m_margins, backdrop.image ? &backdrop : nullptr, nullptr, 1.f,
+                                    Tabs::Grouped(toplevel) ? Tabs::BarHeight() : 0) }; // With its tab bar
 
     if (!image)
         return false;

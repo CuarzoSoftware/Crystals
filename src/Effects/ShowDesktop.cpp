@@ -186,7 +186,7 @@ bool ShowDesktop::activate() noexcept
     {
         LSurface *s { toplevel->surface() };
 
-        if (!s->mapped() || toplevel->isMinimized() || s->size().isEmpty())
+        if (!s->mapped() || toplevel->putAway() || s->size().isEmpty())
             return;
 
         Window &w { m_windows.emplace_back() };
@@ -364,7 +364,7 @@ void ShowDesktop::apply() noexcept
     {
         ToplevelRole *toplevel { w.toplevel.get() };
         const bool shown { toplevel && w.root->toplevel && toplevel->surface()->mapped() &&
-                           !toplevel->isMinimized() && w.node.image() };
+                           !toplevel->putAway() && w.node.image() };
         w.node.setVisible(shown);
 
         if (!shown)

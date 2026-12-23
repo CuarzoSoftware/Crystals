@@ -1,8 +1,11 @@
 #include <Core/Tabs.h>
 #include <Core/Crystals.h>
 #include <Core/Snapping.h>
+#include <Core/Tiling.h>
+#include <Core/Workspaces.h>
 #include <Decorations/SSDTheme.h>
 #include <Effects/Expose.h>
+#include <Effects/MinimizeAnimation.h>
 #include <Effects/ShowDesktop.h>
 #include <Effects/Snapshot.h>
 #include <Effects/TopbarAutoHide.h>
@@ -15,6 +18,8 @@
 #include <Louvre/Roles/LPopupRole.h>
 #include <Louvre/Roles/LToplevelMoveSession.h>
 #include <Louvre/Roles/LToplevelResizeSession.h>
+#include <Louvre/Seat/LKeyboard.h>
+#include <Louvre/Seat/LPointer.h>
 #include <Louvre/Seat/LSeat.h>
 #include <AK/AKTheme.h>
 #include <AK/Nodes/AKContainer.h>
@@ -166,7 +171,7 @@ struct State
 {
     std::vector<std::unique_ptr<Group>> groups;
     Press press;
-    bool busy { false };            // Minimising or restoring a group's windows: their changes are ours
+    bool busy { false };            // Taking the minimised state back from a window (see MinimizedChanged())
     CZLinearAnimation slide { SlideMs, SlideStep, SlideStep };
 
     Group *hoverButtons { nullptr };    // The bar whose buttons the pointer is over
@@ -255,6 +260,18 @@ static void Repaint(ToplevelRole &t) noexcept
     }
 }
 
+// Hidden or shown, and where it is: it and its dialogs, once its group was minimised or restored.
+static void SyncFamily(ToplevelRole &t) noexcept
+{
+    if (auto *surface { static_cast<Surface*>(t.surface()) })
+        surface->view.syncVisibility();
+
+    Repaint(t);
+
+    for (LToplevelRole *child : t.childToplevels())
+        SyncFamily(*static_cast<ToplevelRole*>(child));
+}
+
 static void Raise(ToplevelRole &t) noexcept
 {
     t.activateRequest();
@@ -312,7 +329,11 @@ static void Layout(Group &g) noexcept
     ToplevelRole *shown { g.shownWindow() };
     Bar &bar { g.bar };
 
-    if (!shown || !shown->surface() || shown->isFullscreen() || shown->isMinimized())
+    // Hidden with its window, and still in the picture of it that flies away (see MinimizeAnimation)
+    if (g.minimized)
+        return;
+
+    if (!shown || !shown->surface() || shown->isFullscreen())
     {
         bar.root.setVisible(false);
         return;
@@ -600,8 +621,19 @@ static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
         else if (!g->members.empty())
             g->shown = 0;
 
+        // Waiting in the menu bar: the one left stays away, minimised to the dock like any other
+        // window (still hidden with its group here: without its animation)
+        ToplevelRole *left { g->minimized && !g->members.empty() ? g->members[0].get() : nullptr };
+
+        if (left)
+            left->setMinimized(true);
+
         Repaint(toplevel);
         Dissolve(*g, !goesOn);
+
+        if (left)
+            SyncFamily(*left);
+
         LayoutPiles();
         return;
     }
@@ -688,6 +720,19 @@ void Tabs::Join(ToplevelRole &window, ToplevelRole &target) noexcept
 
 /* --------------------------------- Queries --------------------------------- */
 
+// The minimised group of a window, or of the one it's a dialog of.
+static Group *MinimizedGroupOf(const LSurface *surface) noexcept
+{
+    if (!s || std::none_of(s->groups.begin(), s->groups.end(), [](const auto &g) { return g->minimized; }))
+        return nullptr;
+
+    for (; surface; surface = surface->parent())
+        if (Group *g { GroupOf(static_cast<const ToplevelRole*>(surface->toplevel())) }; g && g->minimized)
+            return g;
+
+    return nullptr;
+}
+
 bool Tabs::Grouped(const ToplevelRole &toplevel) noexcept
 {
     return GroupOf(&toplevel) != nullptr;
@@ -696,7 +741,7 @@ bool Tabs::Grouped(const ToplevelRole &toplevel) noexcept
 bool Tabs::Parked(const ToplevelRole &toplevel) noexcept
 {
     Group *g { GroupOf(&toplevel) };
-    return g && g->shownWindow() != &toplevel;
+    return g && (g->minimized || g->shownWindow() != &toplevel);
 }
 
 SkIPoint Tabs::ParkOffset(const LSurface *surface) noexcept
@@ -704,7 +749,12 @@ SkIPoint Tabs::ParkOffset(const LSurface *surface) noexcept
     if (!s || !surface || !surface->toplevel())
         return {};
 
-    return Parked(*static_cast<const ToplevelRole*>(surface->toplevel())) ? SkIPoint::Make(0, ParkY) : SkIPoint {};
+    return Parked(*static_cast<const ToplevelRole*>(surface->toplevel())) || Minimized(surface) ? SkIPoint::Make(0, ParkY) : SkIPoint {};
+}
+
+bool Tabs::Minimized(const LSurface *surface) noexcept
+{
+    return MinimizedGroupOf(surface) != nullptr;
 }
 
 Int32 Tabs::BarHeight() noexcept
@@ -804,7 +854,7 @@ ToplevelRole *Tabs::DropTarget(ToplevelRole &moving, SkIRect *titlebar) noexcept
 
 static void CancelPress() noexcept;
 static void HideTip() noexcept;
-static void RestoreGroup(Group &g, ToplevelRole *front) noexcept;
+static void RestoreGroup(Group &g, ToplevelRole *front, bool activate = true) noexcept;
 
 // The parked windows get the size of the shown one as it changes, not once shown: switching tabs
 // would show them at their old size until they redraw.
@@ -812,7 +862,7 @@ static void SyncSizes(Group &g) noexcept
 {
     ToplevelRole *shown { g.shownWindow() };
 
-    if (!shown || !shown->surface() || g.minimized || g.stillsPending || shown->isMinimized() || shown->isFullscreen())
+    if (!shown || !shown->surface() || g.minimized || g.stillsPending || shown->isFullscreen())
         return;
 
     // Still at an old size (e.g. just shown or snapped): once it takes the one it was given. While
@@ -932,7 +982,7 @@ static bool HitTree(LSurface *root, const LSurface *owner, SkIPoint p, Press &pr
 
     if (auto *t { static_cast<ToplevelRole*>(root->toplevel()) })
     {
-        if (t->isMinimized())
+        if (t->putAway())
             return false;
 
         const auto &children { t->childToplevels() };
@@ -1209,12 +1259,17 @@ static Group *Known(Group *g) noexcept
     return nullptr;
 }
 
-// All its windows, together: their pictures are taken in the next paint (see ProcessPending()),
-// then they're minimised and the group waits as a pile in the menu bar.
+// Their pictures are taken in the next paint (see ProcessPending()), then they're all put away and
+// the group waits as a pile in the menu bar.
 static void MinimizeGroup(Group &g) noexcept
 {
     if (g.minimized || g.stillsPending)
         return;
+
+    // Like any window: not while fullscreen (see ToplevelRole::setMinimizedRequest())
+    for (auto &m : g.members)
+        if (m.get() && m.get()->pendingConfiguration().windowState.has(CZWinFullscreen))
+            return;
 
     g.stillsPending = true;
 
@@ -1225,23 +1280,75 @@ static void MinimizeGroup(Group &g) noexcept
         output->repaint();
 }
 
+// Where the shown window flies to and from: its pile, or the top of the screen while the menu bar is
+// hidden (see TopbarAutoHide).
+static SkRect PileSpot(const Group &g) noexcept
+{
+    if (g.pile && !g.pile->rect.isEmpty())
+        return SkRect::Make(g.pile->rect);
+
+    const LOutput *output { PileOutput(g) };
+    return output ? SkRect::MakeXYWH(output->pos().x() + (output->size().width() - PileIcon) / 2.f, output->pos().y(), PileIcon, PileIcon) : SkRect::MakeEmpty();
+}
+
+// The group was minimised or restored: what depends on which windows are seen follows.
+static void WindowsChanged(Group &g) noexcept
+{
+    // Handled one by one: a group may change meanwhile
+    std::vector<CZWeak<ToplevelRole>> members { g.members };
+
+    for (auto &m : members)
+        if (m.get())
+            SyncFamily(*m.get());
+
+    for (auto &m : members)
+        if (m.get() && m.get()->surface())
+        {
+            Workspaces::Sync(*m.get());
+            Tiling::Check(*m.get()); // Away: its tile goes to the others. Back: it gets one again
+        }
+
+    Expose::WindowsChanged();
+    TopbarAutoHide::UpdateAll();
+}
+
+static bool InFamily(const LSurface *surface, const Group &g) noexcept
+{
+    for (; surface; surface = surface->parent())
+        for (auto &m : g.members)
+            if (m.get() && m.get()->surface() == surface)
+                return true;
+
+    return false;
+}
+
+// Its windows aren't minimised themselves: parked and hidden while the group is. The shown one stays
+// activated if it was, like any minimised window (see ToplevelRole::minimizedChanged()).
 static void FinishMinimize(Group &g) noexcept
 {
-    g.minimized = true;
-    s->busy = true;
+    for (auto &m : g.members)
+        if (m.get())
+        {
+            m.get()->moveSession().stop();
+            m.get()->resizeSession().stop();
+        }
 
-    // The shown one last: it's the one seen going
-    for (size_t i = 0; i < g.members.size(); i++)
-        if (ToplevelRole *m { g.members[i].get() }; m && i != g.shown && !m->isMinimized())
-            m->setMinimized(true);
-
-    if (ToplevelRole *shown { g.shownWindow() }; shown && !shown->isMinimized())
-        shown->setMinimized(true);
-
-    s->busy = false;
-    g.bar.root.setVisible(false);
     BuildPile(g);
     LayoutPiles();
+
+    // From where it is, before it's parked
+    if (ToplevelRole *shown { g.shownWindow() }; shown && shown->surface() && shown->surface()->mapped() && !Expose::Active())
+        MinimizeAnimation::Start(*shown, true, PileSpot(g));
+
+    g.minimized = true;
+
+    if (InFamily(seat()->pointer()->focus(), g))
+        seat()->pointer()->setFocus(nullptr);
+
+    if (InFamily(seat()->keyboard()->focus(), g))
+        seat()->keyboard()->setFocus(nullptr);
+
+    WindowsChanged(g);
 }
 
 void Tabs::ProcessPending(Output &output) noexcept
@@ -1284,9 +1391,12 @@ void Tabs::ProcessPending(Output &output) noexcept
     }
 }
 
-// All its windows come back where they were, @p front shown (the shown one if nullptr).
-static void RestoreGroup(Group &g, ToplevelRole *front) noexcept
+// Its windows come back where they were, @p front shown (the shown one if nullptr).
+// @p activate: and it's the active one (otherwise only raised).
+static void RestoreGroup(Group &g, ToplevelRole *front, bool activate) noexcept
 {
+    const bool away { g.minimized };
+    const SkRect spot { PileSpot(g) };
     g.minimized = false;
     g.stillsPending = false;
     g.pile.reset();
@@ -1307,41 +1417,79 @@ static void RestoreGroup(Group &g, ToplevelRole *front) noexcept
         g.shown = size_t(index);
     }
 
-    s->busy = true;
+    const CZWeak<ToplevelRole> shown { g.shownWindow() };
 
-    for (size_t i = 0; i < g.members.size(); i++)
-        if (ToplevelRole *m { g.members[i].get() }; m && i != g.shown && m->isMinimized())
-            m->setMinimized(false);
+    // Hidden until it lands (see MinimizeAnimation::HidesSurface())
+    if (away && shown.get() && shown.get()->surface() && shown.get()->surface()->mapped() && !Expose::Active())
+        MinimizeAnimation::Start(*shown.get(), false, spot);
 
-    if (ToplevelRole *shown { g.shownWindow() }; shown && shown->isMinimized())
-        shown->setMinimized(false);
-
-    s->busy = false;
-
-    for (auto &m : g.members)
-        if (m.get())
-            Repaint(*m.get());
-
+    WindowsChanged(g);
     Layout(g);
     LayoutPiles();
-}
 
-void Tabs::MinimizedChanged(ToplevelRole &toplevel) noexcept
-{
-    if (!s || s->busy)
+    if (!shown.get() || !shown.get()->surface())
         return;
 
+    ShowDesktop::WindowActivated(shown.get()); // The windows moved aside come back
+
+    if (activate)
+        Raise(*shown.get());
+    else
+        shown.get()->surface()->raise();
+
+    // It may still be the active one, then nothing else brings these back
+    Workspaces::Reveal(*shown.get());
+
+    if (activate && !seat()->keyboard()->focus())
+        seat()->keyboard()->setFocus(shown.get()->surface());
+}
+
+bool Tabs::Minimize(ToplevelRole &toplevel) noexcept
+{
     Group *g { GroupOf(&toplevel) };
 
     if (!g)
-        return;
+        return false;
 
-    // One of its windows was minimised (its own button, a shortcut) or brought back (the dock, the
-    // window switcher): the others go with it
-    if (toplevel.isMinimized())
-        MinimizeGroup(*g);
-    else if (g->minimized || g->stillsPending)
-        RestoreGroup(*g, &toplevel);
+    MinimizeGroup(*g);
+    return true;
+}
+
+bool Tabs::Restore(ToplevelRole &toplevel, bool activate) noexcept
+{
+    Group *g { MinimizedGroupOf(toplevel.surface()) };
+
+    if (!g)
+        return false;
+
+    // The window itself, or the one it's a dialog of
+    ToplevelRole *front { nullptr };
+
+    for (const LSurface *surface { toplevel.surface() }; surface && !front; surface = surface->parent())
+        for (auto &m : g->members)
+            if (m.get() && m.get()->surface() == surface)
+                front = m.get();
+
+    RestoreGroup(*g, front, activate);
+    return true;
+}
+
+bool Tabs::MinimizedChanged(ToplevelRole &toplevel) noexcept
+{
+    if (s && s->busy)
+        return true;
+
+    Group *g { GroupOf(&toplevel) };
+
+    // The last one of a minimised group: minimised on its own (see Leave())
+    if (!g || g->minimized || !toplevel.isMinimized())
+        return false;
+
+    s->busy = true;
+    toplevel.setMinimized(false);
+    s->busy = false;
+    MinimizeGroup(*g);
+    return true;
 }
 
 /* ------------------------------ Dragging a tab ------------------------------ */

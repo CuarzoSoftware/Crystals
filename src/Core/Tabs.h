@@ -23,11 +23,14 @@
  * - Dragging a tab along the bar reorders it: the others slide aside of where it would land.
  *   Dragging it out of the bar takes its window out of the group, under the pointer, still moving.
  *   Dragging the bar elsewhere moves the shown window, and the group with it.
- * - Minimising any window of a group minimises them all. The group waits as a pile in the middle
- *   of the menu bar: its icons (three at most), how many windows, and on hover their pictures as
- *   they were. A click brings them all back, a click on a picture with that window shown. So does
- *   bringing any of them back another way (the dock, the window switcher). It hides with the menu bar
- *   over fullscreen windows (see TopbarAutoHide), and goes with the windows if its screen is unplugged.
+ * - Minimising any window of a group minimises the group, never its windows: they don't get the
+ *   minimised state (so docks don't list them as minimised), they're all parked and hidden with their
+ *   dialogs (see Minimized()). The group waits as a pile in the middle of the menu bar: its icons
+ *   (three at most), how many windows, and on hover their pictures as they were. A click brings it
+ *   back, a click on a picture with that window shown. So does activating any of them another way
+ *   (the dock, the window switcher). It hides with the menu bar over fullscreen windows (see
+ *   TopbarAutoHide), and goes with the windows if its screen is unplugged. With one window left it's
+ *   no longer a group: that one is minimised to the dock.
  * - A title cut short shows whole under its tab once the pointer rests there.
  * - Activating a window of a group (the window switcher, the dock) shows its tab.
  * - Closing a window closes only its tab; with one tab left the bar goes away and the window takes
@@ -69,7 +72,8 @@ public:
     /// The smallest content size @p toplevel can be resized to: every window of its group fits in it.
     static SkISize MinSize(const ToplevelRole &toplevel) noexcept;
 
-    /// Parked away while not the shown window of its group (see ToplevelRole::rolePos()).
+    /// Parked away while not the shown window of its group, or while the group is minimised, its
+    /// dialogs too then (see ToplevelRole::rolePos()).
     static SkIPoint ParkOffset(const LSurface *surface) noexcept;
 
     /// Whether @p toplevel is a parked window of a group.
@@ -90,8 +94,22 @@ public:
     /// The cursor moved: a tab may be dragged along its bar or out of it, a pile or a tab hovered.
     static void PointerMoved() noexcept;
 
-    /// @p toplevel was minimised or brought back: the rest of its group goes with it.
-    static void MinimizedChanged(ToplevelRole &toplevel) noexcept;
+    /// Whether @p surface is a window of a minimised group, or a dialog of one (see ToplevelRole::putAway()).
+    static bool Minimized(const LSurface *surface) noexcept;
+
+    /// Minimises the group of @p toplevel. False if it isn't in one.
+    static bool Minimize(ToplevelRole &toplevel) noexcept;
+
+    /**
+     * @brief Brings back the minimised group @p toplevel (or the window it's a dialog of) is in, with
+     *        it shown. False if there's none.
+     * @param activate Activates it too (otherwise only raised, the caller activates it).
+     */
+    static bool Restore(ToplevelRole &toplevel, bool activate = true) noexcept;
+
+    /// @p toplevel got or lost the minimised state. If it's in a group, the group is minimised
+    /// instead and the window loses the state again: true, nothing else to do.
+    static bool MinimizedChanged(ToplevelRole &toplevel) noexcept;
 
     /// @p output is going away, its windows go to @p target: so do the piles of its groups. Only
     /// compared, never used.

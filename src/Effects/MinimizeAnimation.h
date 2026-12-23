@@ -25,7 +25,8 @@ class MinimizeAnimation final : public CZObject
 {
 public:
     /// Starts the animation for a toplevel that was just (un)minimized, replacing any running one.
-    static void Start(LToplevelRole &toplevel, bool minimizing) noexcept;
+    /// @p spot (global coordinates): where to, instead of the dock (e.g. a group's pile, see Tabs).
+    static void Start(LToplevelRole &toplevel, bool minimizing, const SkRect &spot = SkRect::MakeEmpty()) noexcept;
 
     /**
      * @brief Shows a toplevel growing from @p source (global coordinates), like when it's
@@ -59,7 +60,7 @@ private:
     bool m_finished { false };
     SkRect m_window {};     // Captured when it starts
     SkRect m_lastDock {};   // Last known dock rect (kept if the dock goes away)
-    SkRect m_source {};     // Fixed rect it grows from instead of the dock's (see StartFrom())
+    SkRect m_source {};     // Fixed rect used instead of the dock's (see Start() and StartFrom())
     const LOutput *m_dockOutput { nullptr }; // Where the cursor was when it started: that screen's dock
     SkIRect m_margins {};   // The decorations' shadow around the window in the image (LTRB)
     AKImage m_node;

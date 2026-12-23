@@ -7,6 +7,8 @@
 #include <Effects/WindowSwitcher.h>
 #include <Roles/ToplevelRole.h>
 #include <Core/Workspaces.h>
+#include <Core/Tabs.h>
+#include <Core/Tiling.h>
 #include <Core/SessionLock.h>
 #include <Louvre/Roles/LSubsurfaceRole.h>
 #include <Louvre/Roles/LPopupRole.h>
@@ -86,6 +88,10 @@ void Seat::activeToplevelChanged(LToplevelRole *prev) noexcept
         // The most recently used one, for the window switcher
         WindowSwitcher::Activated(static_cast<ToplevelRole*>(activeToplevel()));
 
+        // New windows are tiled beside it
+        Tiling::Activated(static_cast<ToplevelRole*>(activeToplevel()));
+        Tabs::Activated(static_cast<ToplevelRole*>(activeToplevel())); // A parked tab: shown
+
         // The windows moved aside come back
         ShowDesktop::WindowActivated(static_cast<ToplevelRole*>(activeToplevel()));
         activeToplevel()->surface()->backgroundBlur()->configureState(LBackgroundBlur::Enabled);
@@ -151,6 +157,7 @@ void Seat::outputPlugged(LOutput *output)
     ShowDesktop::Reset(); // The windows back where they are, before the outputs move
     OutputConfig::OutputPlugged(output);
     SessionState::OutputPlugged(); // Back in the session without outputs until now
+    Tiling::OutputsChanged();
 }
 
 void Seat::outputUnplugged(LOutput *output)
@@ -182,6 +189,7 @@ void Seat::outputUnplugged(LOutput *output)
     Workspaces::FollowOutputs(placements);
     Workspaces::Place(evacuation);
     Workspaces::ScheduleReachable();
+    Tiling::OutputsChanged(); // The windows moved to other outputs are tiled there
 
     // The remaining ones as they were saved together, if they were
     OutputConfig::Restore(output);
@@ -230,6 +238,7 @@ bool Seat::configureOutputsRequest(LClient *client, const std::vector<OutputConf
         Workspaces::Place(evacuation);
 
     Workspaces::ScheduleReachable();
+    Tiling::OutputsChanged(); // The windows moved to other outputs are tiled there
 
     // Applied by a client (e.g. System Settings): remembered (unless reverted meanwhile)
     if (ok && client)

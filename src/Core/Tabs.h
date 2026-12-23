@@ -1,0 +1,89 @@
+#ifndef TABS_H
+#define TABS_H
+
+#include <Core/Types.h>
+#include <Core/Events/CZPointerButtonEvent.h>
+#include <CZ/skia/core/SkRect.h>
+
+/**
+ * @brief Window tabs: a window dropped on another's title bar joins it, both sharing one place.
+ *
+ * On unless `Tabs=false` in windows.conf (see Snapping). Only a drop makes tabs: while moving a
+ * window, the title bar of the window under the pointer is outlined; letting go there groups them.
+ *
+ * A group shows one window at a time, its tabs on a bar rising out of that window's top in the title
+ * bar's colour: 34 px, its top corners round (18 px), and when it is snapped at the top of the screen,
+ * 6 px under the menu bar with concave shoulders (18 px) where it meets a neighbour. Inside, an even
+ * inset of 6 px; the tabs share the width, the shown one lighter; at the end, close acts on the
+ * shown window and minimise on the whole group.
+ *
+ * - Clicking a tab shows its window at the same place and size. The others are parked away (not
+ *   drawn, no input), like windows of a workspace out of view.
+ * - Dragging a tab along the bar reorders it: the others slide aside of where it would land.
+ *   Dragging it out of the bar takes its window out of the group, under the pointer, still moving.
+ *   Dragging the bar elsewhere moves the shown window, and the group with it.
+ * - Minimising any window of a group minimises them all. The group waits as a pile in the middle
+ *   of the menu bar: its icons (three at most), how many windows, and on hover their pictures as
+ *   they were. A click brings them all back, a click on a picture with that window shown. So does
+ *   bringing any of them back another way (the dock, the window switcher).
+ * - A title cut short shows whole under its tab once the pointer rests there.
+ * - Activating a window of a group (the window switcher, the dock) shows its tab.
+ * - Closing a window closes only its tab; with one tab left the bar goes away and the window takes
+ *   the whole place again.
+ */
+class Tabs
+{
+public:
+    static void Clear() noexcept;
+
+    /// Tabs were switched on or off (see Snapping): off, every group comes apart.
+    static void SettingsChanged() noexcept;
+
+    /// While moving @p moving: the window whose title bar is under the pointer, and that title bar
+    /// (global), or nullptr.
+    static ToplevelRole *DropTarget(ToplevelRole &moving, SkIRect *titlebar) noexcept;
+
+    /// @p window was dropped on @p target's title bar: it joins @p target's group (made if needed).
+    static void Join(ToplevelRole &window, ToplevelRole &target) noexcept;
+
+    /// Whether @p toplevel is in a group.
+    static bool Grouped(const ToplevelRole &toplevel) noexcept;
+
+    /// The bar's height, above the shown window of a group that isn't snapped at the top of the screen.
+    static Int32 BarHeight() noexcept;
+
+    /// Room a group placed at @p rect (global) leaves above its windows for its bar.
+    static Int32 BarSpace(const SkIRect &rect, LOutput *output) noexcept;
+
+    /// The bar's room changed (e.g. the group was snapped at the top of the screen, or away from it).
+    static void SetBarSpace(ToplevelRole &toplevel, Int32 space) noexcept;
+
+    /// Parked away while not the shown window of its group (see ToplevelRole::rolePos()).
+    static SkIPoint ParkOffset(const LSurface *surface) noexcept;
+
+    /// Whether @p toplevel is a parked window of a group.
+    static bool Parked(const ToplevelRole &toplevel) noexcept;
+
+    /// Its size, position, state or title changed: the bar follows.
+    static void Update(ToplevelRole &toplevel) noexcept;
+
+    /// @p toplevel became the active window: shown if parked.
+    static void Activated(ToplevelRole *toplevel) noexcept;
+
+    /// @p toplevel is going away.
+    static void Removed(ToplevelRole &toplevel) noexcept;
+
+    /// Presses on a bar (true: taken, no one else gets it) and their releases.
+    static bool PointerButton(const CZPointerButtonEvent &e) noexcept;
+
+    /// The cursor moved: a tab may be dragged along its bar or out of it, a pile or a tab hovered.
+    static void PointerMoved() noexcept;
+
+    /// @p toplevel was minimised or brought back: the rest of its group goes with it.
+    static void MinimizedChanged(ToplevelRole &toplevel) noexcept;
+
+    /// The pictures of the groups about to be minimised (from Output::paintGL(): needs its GL context).
+    static void ProcessPending(Output &output) noexcept;
+};
+
+#endif // TABS_H

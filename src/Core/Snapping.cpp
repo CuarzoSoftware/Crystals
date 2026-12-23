@@ -1,0 +1,538 @@
+#include <Core/Snapping.h>
+#include <Core/Crystals.h>
+#include <Core/Log.h>
+#include <Core/Tabs.h>
+#include <Core/Tiling.h>
+#include <Roles/Surface.h>
+#include <Roles/ToplevelRole.h>
+#include <Seat/Output.h>
+#include <Scene/Scene.h>
+#include <Louvre/Louvre.h>
+#include <Louvre/Cursor/LCursor.h>
+#include <Louvre/Roles/LToplevelMoveSession.h>
+#include <Louvre/Roles/LToplevelResizeSession.h>
+#include <Louvre/Seat/LKeyboard.h>
+#include <Louvre/Seat/LSeat.h>
+#include <AK/Nodes/AKRoundSolidColor.h>
+#include <CZ/Core/CZEventSource.h>
+#include <CZ/Core/CZLinearAnimation.h>
+#include <CZ/Core/CZTimer.h>
+#include <CZ/Core/CZWeak.h>
+#include <linux/input-event-codes.h>
+#include <sys/inotify.h>
+#include <sys/epoll.h>
+#include <unistd.h>
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+// Within this far of a corner, along an edge, means that quarter.
+static constexpr Int32 CornerSize { 64 };
+
+// The pointer this close to an edge touches it.
+static constexpr Int32 EdgeSize { 2 };
+
+// A snapped window is dragged away once the pointer moved this far.
+static constexpr Int32 DragAway { 6 };
+
+// Around and between snapped windows, with Margins on.
+static constexpr Int32 MarginSize { 8 };
+
+// The preview: the tiling prototype's blue, a lighter edge, fading in.
+static constexpr SkColor PreviewColor { 0x592F7BFF };
+static constexpr SkColor PreviewEdge { 0xE678AAFF };
+static constexpr Int32 PreviewRadius { 10 };
+static constexpr UInt32 FadeMs { 150 };
+
+static void FadeStep(CZAnimation *fade) noexcept;
+
+namespace
+{
+struct Settings
+{
+    bool edgeTiling { true }, menuBarFill { true }, altTiling { true }, margins { false }, tabs { true };
+};
+
+// Where a window was before it was snapped.
+struct Saved
+{
+    SkISize size {};        // Its content (window geometry)
+    LOutput *output { nullptr };
+    bool left { false }, right { false }, top { false }, bottom { false }; // Its zone (none: the whole area)
+};
+
+struct State
+{
+    Settings settings;
+    std::shared_ptr<CZEventSource> watch;
+    std::unordered_map<ToplevelRole*, Saved> snapped;
+
+    // A move in progress
+    CZWeak<ToplevelRole> moving;
+    SkPoint moveStart {};
+    bool restored { false };    // Dragged away: back to its size
+    LOutput *targetOutput { nullptr };
+    SkIRect target {};          // Empty: none
+    bool zone[4] {};            // The target's zone: left, right, top, bottom
+    CZWeak<ToplevelRole> dropOn; // Onto this window's title bar: tabs (see Tabs)
+
+    std::unique_ptr<AKRoundSolidColor> preview;
+    CZLinearAnimation fade { FadeMs, FadeStep };
+};
+}
+
+static std::unique_ptr<State> s;
+
+static std::filesystem::path ConfigDir() noexcept
+{
+    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
+        return std::filesystem::path(config) / "cz-crystals";
+
+    const char *home { getenv("HOME") };
+    return std::filesystem::path(home ? home : "/") / ".config" / "cz-crystals";
+}
+
+static std::string Trim(const std::string &text) noexcept
+{
+    const auto a { text.find_first_not_of(" \t\r") };
+
+    if (a == std::string::npos)
+        return {};
+
+    return text.substr(a, text.find_last_not_of(" \t\r") - a + 1);
+}
+
+static Settings Load() noexcept
+{
+    Settings settings;
+    std::ifstream file(ConfigDir() / "windows.conf");
+    std::string line;
+
+    while (std::getline(file, line))
+    {
+        line = Trim(line);
+
+        if (line.empty() || line[0] == '#' || line[0] == '[')
+            continue;
+
+        const auto eq { line.find('=') };
+
+        if (eq == std::string::npos)
+            continue;
+
+        const std::string key { Trim(line.substr(0, eq)) };
+        const std::string value { Trim(line.substr(eq + 1)) };
+        const bool on { value == "true" || value == "1" || value == "yes" };
+
+        if (key == "EdgeTiling")       settings.edgeTiling = on;
+        else if (key == "MenuBarFill") settings.menuBarFill = on;
+        else if (key == "AltTiling")   settings.altTiling = on;
+        else if (key == "Margins")     settings.margins = on;
+        else if (key == "Tabs")        settings.tabs = on;
+    }
+
+    return settings;
+}
+
+/* --------------------------------- Preview --------------------------------- */
+
+static void FadeStep(CZAnimation *fade) noexcept
+{
+    if (s && s->preview)
+        s->preview->setOpacity(fade->value());
+}
+
+static void HidePreview() noexcept
+{
+    s->target = {};
+    s->targetOutput = nullptr;
+    s->dropOn.reset();
+    s->fade.pause();
+
+    if (s->preview)
+    {
+        s->preview->setVisible(false);
+        s->preview->setParent(nullptr);
+    }
+}
+
+static void ShowPreview(ToplevelRole &toplevel, LOutput *output, const SkIRect &rect) noexcept
+{
+    auto *out { static_cast<Output*>(output) };
+
+    if (!out || !out->res || !toplevel.surface())
+        return;
+
+    const bool appearing { !s->preview || !s->preview->visible() };
+    s->target = rect;
+    s->targetOutput = output;
+
+    if (!s->preview)
+    {
+        s->preview = std::make_unique<AKRoundSolidColor>(CZAdaptiveColor(PreviewColor), CZBorderRadius(PreviewRadius));
+        s->preview->setStrokeColor(CZAdaptiveColor(PreviewEdge));
+        s->preview->setStrokeWidth(1);
+        s->preview->setPassive();
+        s->preview->layout().setPositionType(YGPositionTypeAbsolute);
+    }
+
+    // Under the dragged window, above the others: next to it in its layer when it's there
+    auto *surface { static_cast<Surface*>(toplevel.surface()) };
+    AKContainer &layer { out->res->layers[Scene::Middle] };
+
+    if (surface->workspaceClip.parent() == &layer)
+    {
+        if (s->preview->parent() != &layer)
+            s->preview->setParent(&layer);
+
+        s->preview->insertBefore(&surface->workspaceClip);
+    }
+    else if (s->preview->parent() != &out->res->layers[Scene::Overlay])
+        s->preview->setParent(&out->res->layers[Scene::Overlay]);
+
+    s->preview->layout().setPosition(YGEdgeLeft, rect.x() - output->pos().x());
+    s->preview->layout().setPosition(YGEdgeTop, rect.y() - output->pos().y());
+    s->preview->layout().setWidth(rect.width());
+    s->preview->layout().setHeight(rect.height());
+    s->preview->setVisible(true);
+
+    if (appearing)
+    {
+        s->preview->setOpacity(0.f);
+        s->fade.reset();
+        s->fade.start();
+    }
+}
+
+/* --------------------------------- Zones --------------------------------- */
+
+static bool OutputAt(Int32 x, Int32 y) noexcept
+{
+    for (LOutput *o : compositor()->outputs())
+        if (o->rect().contains(x, y))
+            return true;
+
+    return false;
+}
+
+static SkIRect Area(LOutput *output) noexcept
+{
+    return SkIRect::MakePtSize(output->pos() + output->availableGeometry().topLeft(), output->availableGeometry().size());
+}
+
+// Halves and quarters of the available area, with the margins if on.
+static SkIRect Part(LOutput *output, bool left, bool right, bool top, bool bottom) noexcept
+{
+    const Int32 m { s->settings.margins ? MarginSize : 0 };
+    SkIRect a { Area(output) };
+    a.inset(m, m);
+    const Int32 w { (a.width() - m) / 2 }, h { (a.height() - m) / 2 };
+    Int32 x { a.x() }, y { a.y() }, width { a.width() }, height { a.height() };
+
+    if (left)   width = w;
+    if (right)  { x = a.right() - w; width = w; }
+    if (top)    height = h;
+    if (bottom) { y = a.bottom() - h; height = h; }
+
+    return SkIRect::MakeXYWH(x, y, width, height);
+}
+
+static bool AltHeld() noexcept
+{
+    auto *kb { seat()->keyboard() };
+    return kb && (kb->isKeyCodePressed(KEY_LEFTALT) || kb->isKeyCodePressed(KEY_RIGHTALT));
+}
+
+// Where the window would land, given where the pointer is.
+static void FindTarget(ToplevelRole &toplevel) noexcept
+{
+    LOutput *output { cursor()->output() };
+
+    if (!output || toplevel.isMaximized() || toplevel.isFullscreen())
+    {
+        HidePreview();
+        return;
+    }
+
+    const SkPoint pos { cursor()->pos() };
+    const Int32 x { Int32(pos.x()) }, y { Int32(pos.y()) };
+    const SkIRect full { output->rect() };
+    const SkIRect area { Area(output) };
+
+    // Only outer edges: past an edge shared with another output there's that output
+    const bool atLeft { x <= full.left() + EdgeSize - 1 && !OutputAt(full.left() - 1, y) };
+    const bool atRight { x >= full.right() - EdgeSize && !OutputAt(full.right(), y) };
+    const bool atTop { (y < area.top() || y <= full.top() + EdgeSize - 1) && !OutputAt(x, full.top() - 1) };
+    const bool nearTop { y < area.top() + CornerSize };
+    const bool nearBottom { y >= area.bottom() - CornerSize };
+
+    SkIRect rect {};
+
+    ToplevelRole *dropOn { nullptr };
+
+    bool zone[4] {};
+
+    if (s->settings.edgeTiling && (atLeft || atRight))
+    {
+        zone[0] = atLeft; zone[1] = atRight; zone[2] = nearTop; zone[3] = nearBottom && !nearTop;
+        rect = Part(output, zone[0], zone[1], zone[2], zone[3]);
+    }
+    else if (s->settings.menuBarFill && atTop)
+        rect = Part(output, false, false, false, false);
+    else if ((dropOn = Tabs::DropTarget(toplevel, &rect)))
+        ; // Onto another window's title bar: it's outlined
+    else if (s->settings.altTiling && AltHeld() && full.contains(x, y))
+    {
+        zone[0] = x < area.x() + area.width() / 2;
+        zone[1] = !zone[0];
+        rect = Part(output, zone[0], zone[1], false, false);
+    }
+
+    if (rect.isEmpty())
+    {
+        HidePreview();
+        return;
+    }
+
+    if (rect != s->target || output != s->targetOutput || !s->preview || !s->preview->visible())
+        ShowPreview(toplevel, output, rect);
+
+    s->dropOn.reset(dropOn);
+    std::copy(std::begin(zone), std::end(zone), std::begin(s->zone));
+}
+
+/* --------------------------------- Moves --------------------------------- */
+
+// A snapped window dragged away: back to its size, under the pointer at the same spot of its title bar.
+static void Restore(ToplevelRole &toplevel, LToplevelMoveSession &session) noexcept
+{
+    s->restored = true;
+    const auto it { s->snapped.find(&toplevel) };
+
+    if (it == s->snapped.end() || !toplevel.surface())
+        return;
+
+    const SkISize was { it->second.size };
+    s->snapped.erase(it);
+
+    const SkPoint pointer { cursor()->pos() };
+    const SkIPoint pos { toplevel.surface()->pos() };
+    const Int32 width { std::max(1, toplevel.windowGeometry().width()) };
+    const Float32 at { std::clamp((pointer.x() - pos.x()) / Float32(width), 0.f, 1.f) };
+    const SkIPoint to { Int32(std::lround(pointer.x() - at * was.width())), pos.y() };
+
+    // The move goes on from the new place
+    const auto event { session.triggeringEvent().copy() };
+    const LMargins constraints { session.constraints() };
+    session.stop();
+    toplevel.surface()->setPos(to);
+    toplevel.configureSize(was.width(), was.height());
+    session.start(*event, SkIPoint(Int32(pointer.x()), Int32(pointer.y())));
+    session.setConstraints(constraints);
+}
+
+// In its place: the zone's part of the area, less the bar of its group if it has one.
+static void PlaceSnapped(ToplevelRole &toplevel, LOutput *output, const SkIRect &rect) noexcept
+{
+    SkIRect place { rect };
+
+    if (Tabs::Grouped(toplevel))
+    {
+        const Int32 space { Tabs::BarSpace(rect, output) };
+        place = SkIRect::MakeLTRB(rect.left(), rect.top() + space, rect.right(), rect.bottom());
+        Tabs::SetBarSpace(toplevel, space);
+    }
+
+    // The surface position is the top-left of the whole window, title bar included (see ToplevelRole)
+    toplevel.surface()->setPos(place.topLeft());
+    toplevel.configureSize(place.width(), std::max(1, place.height() - toplevel.pendingTitlebarHeight()));
+}
+
+// The settings changed (e.g. the margins): the snapped windows take their place again.
+static void PlaceAll() noexcept
+{
+    const auto &outputs { compositor()->outputs() };
+
+    for (auto &[toplevel, saved] : s->snapped)
+        if (toplevel->surface() && toplevel != s->moving.get() && !toplevel->isMaximized() && !toplevel->isFullscreen() &&
+            std::find(outputs.begin(), outputs.end(), saved.output) != outputs.end())
+            PlaceSnapped(*toplevel, saved.output, Part(saved.output, saved.left, saved.right, saved.top, saved.bottom));
+}
+
+static void MoveEnded(ToplevelRole &toplevel) noexcept
+{
+    const SkIRect rect { s->target };
+    const bool zone[4] { s->zone[0], s->zone[1], s->zone[2], s->zone[3] };
+    LOutput *output { s->targetOutput };
+    ToplevelRole *dropOn { s->dropOn.get() };
+    HidePreview();
+    s->moving.reset();
+
+    if (dropOn)
+    {
+        s->snapped.erase(&toplevel);
+        Tabs::Join(toplevel, *dropOn);
+        return;
+    }
+
+    // A group moved freely: its bar right above its window
+    if (rect.isEmpty() && Tabs::Grouped(toplevel))
+        Tabs::SetBarSpace(toplevel, Tabs::BarHeight());
+
+    if (rect.isEmpty() || !toplevel.surface() || toplevel.isMaximized() || toplevel.isFullscreen())
+        return;
+
+    // The size it had before, kept when it goes from one zone to another
+    if (!s->snapped.count(&toplevel))
+        s->snapped[&toplevel].size = SkISize::Make(toplevel.windowGeometry().width(), toplevel.windowGeometry().height());
+
+    Saved &saved { s->snapped[&toplevel] };
+    saved.output = output;
+    saved.left = zone[0]; saved.right = zone[1]; saved.top = zone[2]; saved.bottom = zone[3];
+    PlaceSnapped(toplevel, output, rect);
+}
+
+void Snapping::PointerMoved() noexcept
+{
+    if (!s)
+        return;
+
+    // Resized by hand: no longer snapped
+    for (auto *session : seat()->toplevelResizeSessions())
+        if (session->isActive())
+            s->snapped.erase(static_cast<ToplevelRole*>(session->toplevel()));
+
+    // A move began (not of a window tiled automatically)
+    if (!s->moving.get())
+        for (auto *session : seat()->toplevelMoveSessions())
+            if (auto *toplevel { static_cast<ToplevelRole*>(session->toplevel()) }; session->isActive() && !Tiling::Tiled(*toplevel))
+            {
+                s->moving = toplevel;
+                s->moveStart = cursor()->pos();
+                s->restored = false;
+
+                // A group's bar stays below the menu bar too
+                if (LOutput *output { cursor()->output() }; output && Tabs::Grouped(*toplevel))
+                {
+                    LMargins c { session->constraints() };
+                    c.top = output->pos().y() + output->availableGeometry().y() + Tabs::BarHeight();
+                    session->setConstraints(c);
+                }
+            }
+
+    ToplevelRole *toplevel { s->moving.get() };
+
+    if (!toplevel)
+        return;
+
+    // Ended without a release seen here (e.g. the window was minimized)
+    if (!toplevel->moveSession().isActive())
+    {
+        s->moving.reset();
+        HidePreview();
+        return;
+    }
+
+    if (!s->restored && s->snapped.count(toplevel))
+    {
+        const SkPoint d { cursor()->pos() - s->moveStart };
+
+        if (std::abs(d.x()) >= DragAway || std::abs(d.y()) >= DragAway)
+            Restore(*toplevel, toplevel->moveSession());
+    }
+
+    FindTarget(*toplevel);
+}
+
+void Snapping::PointerButton(const CZPointerButtonEvent &e) noexcept
+{
+    if (!s || e.pressed || e.button != BTN_LEFT || !s->moving.get())
+        return;
+
+    // Once the release was handled: the session is stopped by then
+    CZTimer::OneShot(0, [](CZTimer *) {
+        if (!s)
+            return;
+
+        if (ToplevelRole *moving { s->moving.get() }; moving && !moving->moveSession().isActive())
+            MoveEnded(*moving);
+    });
+}
+
+void Snapping::Removed(ToplevelRole &toplevel) noexcept
+{
+    if (!s)
+        return;
+
+    s->snapped.erase(&toplevel);
+
+    if (s->moving.get() == &toplevel)
+    {
+        s->moving.reset();
+        HidePreview();
+    }
+}
+
+bool Snapping::TabsEnabled() noexcept
+{
+    return s && s->settings.tabs;
+}
+
+/* --------------------------------- Settings --------------------------------- */
+
+void Snapping::Init() noexcept
+{
+    if (s)
+        return;
+
+    s = std::make_unique<State>();
+    s->settings = Load();
+
+    // Changes: the file may be renamed into place, watch the directory
+    const auto dir { ConfigDir() };
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const int fd { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
+
+    if (fd < 0 || inotify_add_watch(fd, dir.c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE) < 0)
+    {
+        if (fd >= 0)
+            close(fd);
+
+        Log(CZWarning, CZLN, "Can't watch {}: window settings apply on restart only", dir.string());
+        return;
+    }
+
+    s->watch = CZEventSource::Make(fd, EPOLLIN, CZOwn::Own, [](int fd, UInt32, CZEventSource *) {
+        alignas(inotify_event) char buf[4096];
+        ssize_t n;
+        bool changed { false };
+
+        while ((n = read(fd, buf, sizeof(buf))) > 0)
+            for (char *p = buf; p < buf + n;)
+            {
+                auto *ev { reinterpret_cast<inotify_event*>(p) };
+
+                if (ev->len > 0 && std::string(ev->name) == "windows.conf")
+                    changed = true;
+
+                p += sizeof(inotify_event) + ev->len;
+            }
+
+        if (changed && s)
+        {
+            s->settings = Load();
+            Tabs::SettingsChanged(); // Off: the groups come apart
+            PlaceAll();              // E.g. the margins
+        }
+    });
+}
+
+void Snapping::Clear() noexcept
+{
+    s.reset();
+}

@@ -8,6 +8,9 @@
 #include <Effects/TopbarAutoHide.h>
 #include <Effects/FullscreenAnimation.h>
 #include <Core/Workspaces.h>
+#include <Core/Snapping.h>
+#include <Core/Tabs.h>
+#include <Core/Tiling.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
 #include <Core/Client.h>
@@ -37,6 +40,9 @@ ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params) 
 
 ToplevelRole::~ToplevelRole()
 {
+    Tiling::Removed(*this);
+    Snapping::Removed(*this);
+    Tabs::Removed(*this);
     Workspaces::Removed(*this);
     m_ssd.reset();
 
@@ -68,7 +74,7 @@ SkIPoint ToplevelRole::rolePos() const
 {
     // Away while its workspace isn't shown (see Workspaces), or while the desktop is (see ShowDesktop)
     return LToplevelRole::rolePos() + SkIPoint::Make(0, titlebarHeight()) + Workspaces::ParkOffset(surface()) +
-           ShowDesktop::ParkOffset(surface());
+           ShowDesktop::ParkOffset(surface()) + Tabs::ParkOffset(surface());
 }
 
 void ToplevelRole::configureAvailableBounds() noexcept
@@ -452,6 +458,9 @@ void ToplevelRole::titleChanged()
 
     if (m_ssd)
         m_ssd->setTitle(title());
+
+    Tiling::TitleChanged(*this);
+    Tabs::Update(*this);
 }
 
 void ToplevelRole::updateDecorations() noexcept
@@ -507,6 +516,8 @@ void ToplevelRole::enforceMinSize() noexcept
 
 void ToplevelRole::minimizedChanged()
 {
+    Tabs::MinimizedChanged(*this); // One of a group: the others go or come back with it
+
     // Like Louvre's default, but minimized windows stay activated: they're drawn as they were (e.g.
     // with their background blur) in their dock thumbnail. Restored without becoming the active
     // window (e.g. another window was activated meanwhile), they're deactivated then.
@@ -526,21 +537,26 @@ void ToplevelRole::minimizedChanged()
         // Restored: it's the active window again, above the others. If another one became the active
         // one meanwhile, it's told it was deactivated and activated again (sent as one
         // configuration): once acked it takes over like any other activation.
-        if (pendingConfiguration().windowState.has(CZWinActivated) && seat()->activeToplevel() != this)
-            configureState(pendingConfiguration().windowState & ~CZWinActivated);
+        // (Not a window parked behind its group's shown one, see Tabs)
+        if (!Tabs::Parked(*this))
+        {
+            if (pendingConfiguration().windowState.has(CZWinActivated) && seat()->activeToplevel() != this)
+                configureState(pendingConfiguration().windowState & ~CZWinActivated);
 
-        configureState(pendingConfiguration().windowState | CZWinActivated);
-        surface()->raise();
+            configureState(pendingConfiguration().windowState | CZWinActivated);
+            surface()->raise();
+        }
     }
 
     auto *surf { static_cast<Surface*>(surface()) };
 
     // Not while Exposé is shown: right away (it rebuilds its layout)
-    if (surf->mapped() && !Expose::Active())
+    if (surf->mapped() && !Expose::Active() && !Tabs::Parked(*this))
         MinimizeAnimation::Start(*this, isMinimized());
 
     surf->view.syncVisibility();
     Workspaces::Sync(*this);
+    Tiling::Check(*this); // Minimized: its tile goes to the others. Restored: it gets one again
     Expose::WindowsChanged();
 
     // Restored: the windows moved aside come back
@@ -583,6 +599,14 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
         restoredFromFullscreen();
 
     Workspaces::Sync(*this);
+
+    // Tiled if it should be, and back in its tile once restored from maximized or fullscreen
+    Tiling::Check(*this);
+
+    if (changes.has(StateChanged) && (isFullscreen() != prev.windowState.has(CZWinFullscreen) || isMaximized() != prev.windowState.has(CZWinMaximized)))
+        Tiling::LayoutAll();
+
+    Tabs::Update(*this); // Its group's bar follows its size and state
 
     // Activated in another workspace (e.g. from the dock): show it. Not mapped yet (Louvre applies
     // the state before mapping): once mapped and placed, see Surface::mappingChanged()

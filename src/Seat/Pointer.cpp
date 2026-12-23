@@ -19,6 +19,9 @@
 #include <Decorations/SSD.h>
 #include <Effects/TopbarAutoHide.h>
 #include <Core/Workspaces.h>
+#include <Core/Snapping.h>
+#include <Core/Tabs.h>
+#include <Core/Tiling.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
 #include <Effects/WindowSwitcher.h>
@@ -188,6 +191,11 @@ void Pointer::refresh() noexcept
 
 void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
+    // A tiled window being dragged: where it would land is shown
+    Tiling::PointerMoved();
+    Snapping::PointerMoved(); // A window dragged to an edge: where it would land is shown
+    Tabs::PointerMoved();     // A tab dragged out of its group
+
     // Zoomed (see Zoom): the cursor moves as fast on screen as without zoom, and the magnified part
     // follows it (see Output::paintGL(), also when the cursor is hidden)
     static bool slowed { false };
@@ -378,6 +386,10 @@ void Pointer::setCursorRequest(std::shared_ptr<LCursorSource> source) noexcept
 
 void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
 {
+    // A drag or resize of a tiled window may end with this release
+    Tiling::PointerButton(e);
+    Snapping::PointerButton(e);
+
     // What's under the cursor is checked again once a release was handled (sent to the clients),
     // never on a press: a press may hide what it pressed (a menu, a window), and its release goes
     // where the press went, not to what's behind it.
@@ -432,6 +444,10 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
 
     // Decorations take their events (activating, moving, resizing the window, its buttons), the
     // surface behind them (or the client) never gets them. Not while a client holds the pointer.
+    // A group's tab bar (see Tabs) takes its presses and their releases
+    if (!seat()->dnd()->dragging() && !draggingSurface() && Tabs::PointerButton(e))
+        return;
+
     if (!seat()->dnd()->dragging() && !draggingSurface() && SSD::PointerButton(SSD::HitAt(cursor()->pos()), e))
         return;
 

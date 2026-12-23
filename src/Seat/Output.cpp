@@ -7,6 +7,7 @@
 #include <Ream/RSurface.h>
 #include <Ream/RPass.h>
 #include <Seat/Output.h>
+#include <Core/Tabs.h>
 #include <Core/DisplaySettings.h>
 #include <Louvre/Seat/LSeat.h>
 #include <Seat/Pointer.h>
@@ -19,6 +20,7 @@
 #include <Effects/MinimizeAnimation.h>
 #include <Effects/FullscreenAnimation.h>
 #include <Core/Workspaces.h>
+#include <Core/Tiling.h>
 #include <Core/SessionState.h>
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
@@ -88,6 +90,7 @@ void Output::paintGL()
     res->ignoreKayRepaintCalls = false;
 
     // Bake (un)minimizing toplevels (needs this thread's GL context) before rendering.
+    Tabs::ProcessPending(*this); // Pictures of the groups being minimised, before their windows go
     MinimizeAnimation::ProcessPending(*this);
 
     // Exposé / fullscreen animations: snapshots of the windows that drew
@@ -331,6 +334,7 @@ void Output::availableGeometryChanged()
 {
     // Once settled too (see Workspaces::EnsureReachable())
     Workspaces::ScheduleReachable();
+    Tiling::LayoutAll(); // The tiles share the new area
 
     // Applying an output configuration: once done (outputs may still move)
     if (Configuring)

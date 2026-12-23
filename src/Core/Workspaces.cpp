@@ -533,6 +533,10 @@ void Workspaces::showCurrent() noexcept
     m_pos = Float64(m_current);
     removeClosed();
     onPosChanged();
+
+    // The mirrors aren't shown anymore: Desk's buffer isn't kept (as when a slide ends)
+    if (!mirrorsDesk())
+        clearDeskImage();
 }
 
 void Workspaces::jumpTo(Int64 index, bool show) noexcept
@@ -548,6 +552,11 @@ void Workspaces::jumpTo(Int64 index, bool show) noexcept
     }
 
     m_spring.pause();
+
+    // Not shown yet: the workspace that's shown meanwhile (a desktop Desk isn't drawn on anymore,
+    // it is on the current one) shows its mirror, kept live until then (see mirrorsDesk())
+    if (!show)
+        updateDeskImage();
 
     if (show)
         showCurrent();
@@ -1154,7 +1163,7 @@ void Workspaces::SurfaceDamaged(LSurface *surface) noexcept
     // Desk drew while its mirrors show: they follow (its buffer may be another one, or the same
     // one with new content)
     for (LOutput *output : compositor()->outputs())
-        if (Workspaces *ws { Existing(output) }; ws && ws->moving())
+        if (Workspaces *ws { Existing(output) }; ws && ws->mirrorsDesk())
         {
             ws->updateDeskImage();
 
@@ -1338,7 +1347,7 @@ void Workspaces::BeginRender(LOutput *output) noexcept
 
     // Backdrops of outputs switching workspaces only on them
     for (LOutput *o : compositor()->outputs())
-        if (Workspaces *ws { Existing(o) }; ws && ws->moving())
+        if (Workspaces *ws { Existing(o) }; ws && ws->mirrorsDesk())
         {
             // Desk's mirrors: its buffer as it is this frame
             if (o == output)

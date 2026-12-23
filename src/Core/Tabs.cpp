@@ -517,7 +517,8 @@ static void Show(Group &g, size_t index, const SkIRect *place = nullptr) noexcep
 }
 
 // One window left (or none): the group comes apart, the window takes the whole place again.
-static void Dissolve(Group &g) noexcept
+// @p activate: and it's the active one (not when another was taken out, see Leave()).
+static void Dissolve(Group &g, bool activate = true) noexcept
 {
     ToplevelRole *shown { g.shownWindow() };
     const Int32 space { g.space };
@@ -555,14 +556,21 @@ static void Dissolve(Group &g) noexcept
         Repaint(*m);
     }
 
-    if (shown && !shown->isMinimized())
+    if (!shown || shown->isMinimized())
+        return;
+
+    if (activate)
         Raise(*shown);
+    else if (shown->surface())
+        shown->surface()->raise();
 }
 
 static void BuildPile(Group &g) noexcept;
 static void LayoutPiles() noexcept;
 
-static void Leave(ToplevelRole &toplevel) noexcept
+// @p goesOn: it's still there (taken out by the user), and stays the active window: the one shown
+// in its place would be raised over it once its client gets activated.
+static void Leave(ToplevelRole &toplevel, bool goesOn) noexcept
 {
     Group *g { GroupOf(&toplevel) };
 
@@ -593,7 +601,7 @@ static void Leave(ToplevelRole &toplevel) noexcept
             g->shown = 0;
 
         Repaint(toplevel);
-        Dissolve(*g);
+        Dissolve(*g, !goesOn);
         LayoutPiles();
         return;
     }
@@ -621,7 +629,11 @@ static void Leave(ToplevelRole &toplevel) noexcept
         {
             Place(*now, SkIRect::MakeXYWH(rect.x(), rect.y(), rect.width(), rect.height() - toplevel.titlebarHeight() + now->pendingTitlebarHeight()));
             Repaint(*now);
-            Raise(*now);
+
+            if (goesOn)
+                now->surface()->raise();
+            else
+                Raise(*now);
         }
     }
     else if (size_t(index) < g->shown)
@@ -638,7 +650,7 @@ void Tabs::Join(ToplevelRole &window, ToplevelRole &target) noexcept
 
     // Leaving its own group first
     if (GroupOf(&window))
-        Leave(window);
+        Leave(window, true);
 
     Group *g { GroupOf(&target) };
     SkIRect place {};
@@ -855,7 +867,7 @@ void Tabs::Removed(ToplevelRole &toplevel) noexcept
 
     HideTip();
 
-    Leave(toplevel);
+    Leave(toplevel, false);
 }
 
 void Tabs::SettingsChanged() noexcept
@@ -1773,7 +1785,7 @@ void Tabs::PointerMoved() noexcept
 
     ToplevelRole *shown { g.shownWindow() };
     const SkIRect place { shown ? WindowRect(*shown) : WindowRect(*t) };
-    Leave(*t);
+    Leave(*t, true);
 
     Int32 w { place.width() };
 

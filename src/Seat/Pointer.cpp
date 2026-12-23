@@ -191,11 +191,6 @@ void Pointer::refresh() noexcept
 
 void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
-    // A tiled window being dragged: where it would land is shown
-    Tiling::PointerMoved();
-    Snapping::PointerMoved(); // A window dragged to an edge: where it would land is shown
-    Tabs::PointerMoved();     // A tab dragged out of its group
-
     // Zoomed (see Zoom): the cursor moves as fast on screen as without zoom, and the magnified part
     // follows it (see Output::paintGL(), also when the cursor is hidden)
     static bool slowed { false };
@@ -234,6 +229,17 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
         cursor()->repaintOutputs(true);
         return;
     }
+
+    // Once the cursor moved: they look at where it is
+    struct WindowsAtExit
+    {
+        ~WindowsAtExit()
+        {
+            Tiling::PointerMoved();   // A tiled window being dragged: where it would land is shown
+            Snapping::PointerMoved(); // A window dragged to an edge: where it would land is shown
+            Tabs::PointerMoved();     // A tab dragged along its bar or out of it, or a bar hovered
+        }
+    } windowsAtExit;
 
     // The floating thumbnail (after a screenshot) takes it while over it or dragged (see FloatingThumbnail)
     if (FloatingThumbnail::Shown() && !draggingSurface() && !PointerSessionsActive() && !seat()->dnd()->dragging())

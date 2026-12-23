@@ -18,6 +18,7 @@
 #include <AK/Nodes/AKRoundSolidColor.h>
 #include <AK/Nodes/AKSolidColor.h>
 #include <AK/Nodes/AKText.h>
+#include <AK/Nodes/AKWindowButton.h>
 #include <CZ/AssetBroker/ABCore.h>
 #include <CZ/AssetBroker/ABIconKey.h>
 #include <CZ/Core/CZLinearAnimation.h>
@@ -42,8 +43,6 @@ static constexpr Int32 ShownRadius { CornerRadius - Inset }; // The tabs', conce
 static constexpr Int32 TabPadding { 10 };
 static constexpr Int32 IconSize { 20 };           // The dock's
 static constexpr Int32 TitleSize { 13 };          // The menu bar's text size
-static constexpr Int32 DotSize { 10 }, DotGap { 8 };
-static constexpr Int32 ControlsWidth { 48 };    // Minimise and close, TabPadding from the end
 static constexpr Int32 DragStart { 8 };         // A press on a tab becomes a drag this far
 static constexpr Int32 PullOut { 16 };          // A dragged tab this far above or below the bar leaves the group
 static constexpr UInt32 SlideMs { 150 };        // The other tabs sliding aside
@@ -66,9 +65,7 @@ static const CZAdaptiveColor ShownTab   { 0xBFFFFFFF, 0x1AFFFFFF };
 static const CZAdaptiveColor ShownTitle { 0xD9000000, 0xFFFFFFFF };
 static const CZAdaptiveColor OtherTitle { 0xB3000000, 0xB3FFFFFF };
 static const CZAdaptiveColor TabLine    { 0x2E000000, 0x2EFFFFFF };
-static const CZAdaptiveColor Amber      { 0xFFFEBC2E, 0xFFFEBC2E };
 static const CZAdaptiveColor BarInk     { 0xD9000000, 0xFFFFFFFF };
-static const CZAdaptiveColor Red        { 0xFFFF5F57, 0xFFFF5F57 };
 
 namespace
 {
@@ -89,8 +86,7 @@ struct Bar
     AKBackgroundBlurEffect blur { &root };   // The menu bar's material, clipped to the bar's shape
     std::vector<std::unique_ptr<Tab>> tabs;
     AKRoundSolidColor place { CZAdaptiveColor(SK_ColorTRANSPARENT), CZBorderRadius(ShownRadius), &root }; // Where a dragged tab lands
-    AKRoundSolidColor minimize { Amber, CZBorderRadius(DotSize / 2), &root };
-    AKRoundSolidColor close { Red, CZBorderRadius(DotSize / 2), &root };
+    AKWindowButton close { AKWindowButton::Close, &root }, minimize { AKWindowButton::Minimize, &root };
     Int32 x0 { 0 };             // The first tab's left
     Float32 tabW { 1 };
     SkIRect rect {};            // Global, as last laid out
@@ -140,10 +136,11 @@ struct Press
 {
     Group *group { nullptr };
     Int32 tab { -1 };           // -1: the bar itself
-    enum Part { None, TabPart, Minimize, Close, BarPart, PilePart } part { None };
+    enum Part { None, TabPart, Minimize, Close, ButtonsPart /* Between them */, BarPart, PilePart } part { None };
     SkPoint at {};
     std::shared_ptr<CZEvent> event;
     Int32 picture { -1 };       // PilePart: the picture pressed, -1: the pile
+    bool inside { true };       // Close and Minimize: the pointer is still on the button
     bool dragging { false };    // TabPart: picked up
     Float32 grabDx { 0 };       // Pointer to the tab's left
     Int32 target { 0 };         // The slot it would land in
@@ -166,6 +163,8 @@ struct State
     Press press;
     bool busy { false };            // Minimising or restoring a group's windows: their changes are ours
     CZLinearAnimation slide { SlideMs, SlideStep, SlideStep };
+
+    Group *hoverButtons { nullptr };    // The bar whose buttons the pointer is over
 
     // The tab the pointer rests on
     Group *hoverGroup { nullptr };
@@ -269,6 +268,38 @@ static std::shared_ptr<RImage> IconOf(ToplevelRole &t) noexcept
     return GetCompositor()->assetBroker->icon(key, { IconSize * scale, IconSize * scale });
 }
 
+/* The buttons at the start of the bar: close and minimise, right above the window's own (see SSD) */
+
+static SkIRect ButtonsRect() noexcept
+{
+    const SkISize b { AKTheme::WindowButtonSize };
+    return SkIRect::MakeXYWH(SSDTheme::ButtonsInset, (BarH - b.height()) / 2, b.width() * 2 + AKTheme::WindowButtonGap, b.height());
+}
+
+// Where the tabs start
+static Int32 TabsX() noexcept
+{
+    return ButtonsRect().right() + SSDTheme::ButtonsInset;
+}
+
+// Like the decorations' (see SSD::updateButtons()): colored while the window is active, the symbols
+// while the pointer is over them, the pressed one looks so while the pointer is on it
+static void UpdateButtons(Group &g) noexcept
+{
+    const ToplevelRole *shown { g.shownWindow() };
+    const bool active { shown && shown->isActivated() };
+    const Press *press { s && s->press.group == &g && s->press.inside ? &s->press : nullptr };
+
+    const auto stateOf = [&](Press::Part part) {
+        return press && press->part == part ? AKWindowButton::Pressed :
+               s && s->hoverButtons == &g   ? AKWindowButton::Hover :
+               active                       ? AKWindowButton::Normal : AKWindowButton::Disabled;
+    };
+
+    g.bar.close.setState(stateOf(Press::Close));
+    g.bar.minimize.setState(stateOf(Press::Minimize));
+}
+
 static void ArrangeDrag(Group &g, bool slide) noexcept;
 
 static void Layout(Group &g) noexcept
@@ -292,8 +323,14 @@ static void Layout(Group &g) noexcept
         bar.blur.setBlurRadius(BlurRadius);
         bar.blur.setMaterial(CZColorScheme::Light, { BlurSaturation, SkColor4f::FromColor(BlurTintLight) });
         bar.blur.setMaterial(CZColorScheme::Dark,  { BlurSaturation, SkColor4f::FromColor(BlurTintDark) });
-        bar.close.layout().setPositionType(YGPositionTypeAbsolute);
-        bar.minimize.layout().setPositionType(YGPositionTypeAbsolute);
+
+        // Their input is ours (see HitAt())
+        for (AKWindowButton *button : { &bar.close, &bar.minimize })
+        {
+            button->setPassive();
+            button->layout().setPositionType(YGPositionTypeAbsolute);
+        }
+
         bar.place.layout().setPositionType(YGPositionTypeAbsolute);
         bar.place.setPassive();
         bar.place.setStrokeColor(TabLine);
@@ -316,7 +353,7 @@ static void Layout(Group &g) noexcept
     bar.root.layout().setWidth(width);
     bar.root.layout().setHeight(BarH);
 
-    // The tabs share the body less the insets and the controls
+    // The tabs share the bar from the buttons on, less the inset
     while (bar.tabs.size() < g.members.size())
     {
         auto tab { std::make_unique<Tab>(&bar.root) };
@@ -338,8 +375,8 @@ static void Layout(Group &g) noexcept
     while (bar.tabs.size() > g.members.size())
         bar.tabs.pop_back();
 
-    const Int32 x0 { Inset };
-    const Float32 tabW { std::max(1.f, Float32(width - Inset - ControlsWidth - x0) / Float32(g.members.size())) };
+    const Int32 x0 { TabsX() };
+    const Float32 tabW { std::max(1.f, Float32(width - Inset - x0) / Float32(g.members.size())) };
     bar.x0 = x0;
     bar.tabW = tabW;
 
@@ -388,17 +425,12 @@ static void Layout(Group &g) noexcept
         tab.line.layout().setHeight(TabHeight - 16);
     }
 
-    // Minimise and close, TabPadding from the end
-    const Int32 dotsY { Inset + (TabHeight - DotSize) / 2 };
-    const Int32 closeX { width - Inset - TabPadding - DotSize };
-    bar.minimize.layout().setPosition(YGEdgeLeft, closeX - DotGap - DotSize);
-    bar.minimize.layout().setPosition(YGEdgeTop, dotsY);
-    bar.minimize.layout().setWidth(DotSize);
-    bar.minimize.layout().setHeight(DotSize);
-    bar.close.layout().setPosition(YGEdgeLeft, closeX);
-    bar.close.layout().setPosition(YGEdgeTop, dotsY);
-    bar.close.layout().setWidth(DotSize);
-    bar.close.layout().setHeight(DotSize);
+    const SkIRect buttons { ButtonsRect() };
+    bar.close.layout().setPosition(YGEdgeLeft, buttons.left());
+    bar.close.layout().setPosition(YGEdgeTop, buttons.top());
+    bar.minimize.layout().setPosition(YGEdgeLeft, buttons.right() - AKTheme::WindowButtonSize.width());
+    bar.minimize.layout().setPosition(YGEdgeTop, buttons.top());
+    UpdateButtons(g);
 
     bar.place.setVisible(false);
     bar.root.setVisible(true);
@@ -756,19 +788,21 @@ static Press HitAt(SkIPoint p) noexcept
                 Press press;
                 press.group = g;
                 const Int32 bx { p.x() - g->bar.rect.x() }, by { p.y() - g->bar.rect.y() };
-                const Int32 closeX { g->bar.rect.width() - Inset - TabPadding - DotSize };
-                const Int32 dotsY { Inset + (TabHeight - DotSize) / 2 };
-                const auto nearDot = [&](Int32 dx) { return std::abs(bx - (dx + DotSize / 2)) <= DotSize / 2 + 3 && std::abs(by - (dotsY + DotSize / 2)) <= DotSize / 2 + 3; };
+                const SkIRect buttons { ButtonsRect() };
 
-                if (nearDot(closeX))
-                    press.part = Press::Close;
-                else if (nearDot(closeX - DotGap - DotSize))
-                    press.part = Press::Minimize;
-                else if (by >= Inset && bx >= Inset && bx < g->bar.rect.width() - Inset - ControlsWidth)
+                if (buttons.contains(bx, by))
                 {
-                    const Float32 tabW { Float32(g->bar.rect.width() - Inset * 2 - ControlsWidth) / Float32(g->members.size()) };
+                    if (bx < buttons.left() + AKTheme::WindowButtonSize.width())
+                        press.part = Press::Close;
+                    else if (bx >= buttons.right() - AKTheme::WindowButtonSize.width())
+                        press.part = Press::Minimize;
+                    else
+                        press.part = Press::ButtonsPart;
+                }
+                else if (by >= Inset && bx >= g->bar.x0 && bx < g->bar.rect.width() - Inset)
+                {
                     press.part = Press::TabPart;
-                    press.tab = std::clamp(Int32((bx - Inset) / tabW), 0, Int32(g->members.size()) - 1);
+                    press.tab = std::clamp(Int32((bx - g->bar.x0) / g->bar.tabW), 0, Int32(g->members.size()) - 1);
                 }
                 else
                     press.part = Press::BarPart;
@@ -1273,7 +1307,20 @@ static void ShowTip() noexcept
     tip.back.repaint();
 }
 
-// The pointer over the piles and the tabs, nothing pressed.
+static void HoverButtons(Group *g) noexcept
+{
+    if (s->hoverButtons == g)
+        return;
+
+    Group *was { Known(s->hoverButtons) };
+    s->hoverButtons = g;
+
+    for (Group *group : { was, g })
+        if (group)
+            UpdateButtons(*group);
+}
+
+// The pointer over the piles, the buttons and the tabs, nothing pressed.
 static void Hover(SkIPoint p) noexcept
 {
     // A pile's pictures drop while the pointer is on it or on them (and on the way between)
@@ -1294,6 +1341,7 @@ static void Hover(SkIPoint p) noexcept
         }
 
     const Press hit { HitAt(p) };
+    HoverButtons(hit.part == Press::Close || hit.part == Press::Minimize || hit.part == Press::ButtonsPart ? hit.group : nullptr);
 
     if (hit.part != Press::TabPart)
     {
@@ -1389,6 +1437,8 @@ bool Tabs::PointerButton(const CZPointerButtonEvent &e) noexcept
                 StartMove(*shown, e);
             }
         }
+        else
+            UpdateButtons(*hit.group);
 
         return true;
     }
@@ -1400,6 +1450,7 @@ bool Tabs::PointerButton(const CZPointerButtonEvent &e) noexcept
         return false;
 
     Group &g { *press.group };
+    UpdateButtons(g);
 
     // A tab let go where it was dragged to
     if (press.dragging)
@@ -1448,6 +1499,21 @@ void Tabs::PointerMoved() noexcept
     if (!s->press.group)
     {
         Hover(SkIPoint::Make(Int32(pos.x()), Int32(pos.y())));
+        return;
+    }
+
+    // A button held down looks pressed only while the pointer is on it
+    if (s->press.part == Press::Close || s->press.part == Press::Minimize)
+    {
+        const Press hit { HitAt(SkIPoint::Make(Int32(pos.x()), Int32(pos.y()))) };
+        const bool inside { hit.group == s->press.group && hit.part == s->press.part };
+
+        if (Group *g { Known(s->press.group) }; g && inside != s->press.inside)
+        {
+            s->press.inside = inside;
+            UpdateButtons(*g);
+        }
+
         return;
     }
 

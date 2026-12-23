@@ -13,8 +13,9 @@
  *
  * A group shows one window at a time, its tabs on a bar above it in the menu bar's material: 34 px,
  * its four corners round as the windows', 4 px apart from the window (and from the menu bar, when snapped at
- * the top of the screen). Inside, an even inset of 4 px; the tabs share the width, the shown one
- * lighter; at the end, close acts on the shown window and minimise on the whole group.
+ * the top of the screen). First the window buttons, above the window's own and looking like them:
+ * close acts on the shown window, minimise on the whole group. The tabs share the rest, inset by
+ * 4 px, the shown one lighter.
  *
  * - Clicking a tab shows its window at the same place and size. The others are parked away (not
  *   drawn, no input), like windows of a workspace out of view.

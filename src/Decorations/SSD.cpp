@@ -413,6 +413,7 @@ void SSD::resizePressed(const CZPointerButtonEvent &e, CZBitset<CZEdge> edges) n
         m_toplevel.resizeSession().setConstraints({ CZEdgeDisabled, output->pos().y() + output->availableGeometry().y(),
                                                     CZEdgeDisabled, CZEdgeDisabled });
 
+    m_toplevel.resizeEdges = edges;
     m_toplevel.resizeSession().start(e, edges, CursorPos());
 }
 

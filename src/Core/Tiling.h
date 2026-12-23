@@ -29,8 +29,11 @@
  * tree and are left alone until restored.
  *
  * Dragging a tiled window shows where it would land: the outer quarter of the tile under the cursor
- * means beside, above or below it, its middle swaps both windows. Resizing one by an edge moves the
- * line it shares with its neighbour once the resize ends.
+ * means beside, above or below it, its middle swaps both windows.
+ *
+ * Resizing one by an edge resizes the others along: all those past that edge in its row (or column)
+ * make room for it, or take what it gives, in proportion to their sizes and down to their minimum
+ * ones. Edges at the end of the screen don't move.
  */
 class Tiling
 {
@@ -58,6 +61,12 @@ public:
 
     /// Every tree is laid out again (e.g. an available area changed).
     static void LayoutAll() noexcept;
+
+    /// Whether @p toplevel is a tile whose size may be changing with a tiled window being resized.
+    static bool Resizing(const ToplevelRole &toplevel) noexcept;
+
+    /// @p toplevel applied a configuration: resized along with another one, it goes to the place for that size.
+    static void Committed(ToplevelRole &toplevel) noexcept;
 
     /// Outputs were added or removed: every window is decided again.
     static void OutputsChanged() noexcept;

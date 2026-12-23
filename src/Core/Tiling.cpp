@@ -1,5 +1,7 @@
 #include <Core/Tiling.h>
 #include <Core/Snapping.h>
+#include <Core/Tabs.h>
+#include <Decorations/SSD.h>
 #include <Core/Crystals.h>
 #include <Core/Log.h>
 #include <Core/Workspaces.h>
@@ -19,19 +21,18 @@
 #include <unistd.h>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 // The outer quarter of a tile means "on this side of it".
 static constexpr Float32 Edge { 0.25f };
-
-// The least a tile keeps when its neighbour is resized.
-static constexpr Float64 MinShare { 0.1 };
 
 // A second layout, for clients that answer the first one late.
 static constexpr UInt32 SettleMs { 120 };
@@ -72,6 +73,22 @@ struct Node
 // A desktop of an output.
 using Key = std::pair<LOutput*, UInt32>;
 
+// A line between tiles moved by a resize: the tile on one side, all those of its row (or column) on the other.
+struct Line
+{
+    Node *parent;
+    size_t at;
+    bool forward;                               // The others are after it
+    std::vector<Float64> shares;                // When it began
+};
+
+// Where a window goes once it has the size sent in that configuration.
+struct Arrival
+{
+    UInt32 serial;
+    SkIPoint pos;
+};
+
 struct State
 {
     Settings settings;
@@ -83,6 +100,11 @@ struct State
 
     // A drag or resize in progress
     CZWeak<ToplevelRole> moving, resizing;
+    SkISize resizeFrom {};                      // Its size when the resize began
+    std::vector<Line> lines;                    // The ones it moves
+    bool treeChanged { false };                 // Meanwhile (e.g. a window was closed): the resize ends
+    bool live { false };                        // Laying out while resizing: windows move once they have their size
+    std::unordered_map<ToplevelRole*, std::deque<Arrival>> arriving;
     std::unique_ptr<AKRoundSolidColor> preview;
     Node *dropNode { nullptr };
     Side dropSide { Side::Center };
@@ -306,8 +328,47 @@ static void Place(Node *node, const SkIRect &rect, Int32 gap) noexcept
 
     // The surface position is the top-left of the whole window, title bar included (see ToplevelRole)
     const SkIRect inner { Inner(rect, gap) };
-    toplevel->surface()->setPos(inner.topLeft());
-    toplevel->configureSize(inner.width(), std::max(1, inner.height() - toplevel->pendingTitlebarHeight()));
+    const SkISize size { inner.width(), std::max(1, inner.height() - toplevel->pendingTitlebarHeight()) };
+
+    // The one being resized: its session places it (the edge not dragged stays)
+    if (toplevel == s->resizing.get())
+    {
+        toplevel->configureSize(size);
+        return;
+    }
+
+    if (!s->live)
+    {
+        s->arriving.erase(toplevel);
+        toplevel->surface()->setPos(inner.topLeft());
+        toplevel->configureSize(size);
+        return;
+    }
+
+    if (toplevel->pendingConfiguration().size != size)
+        toplevel->configureSize(size);
+    else if (toplevel->serial() == toplevel->pendingConfiguration().serial)
+    {
+        s->arriving.erase(toplevel);
+        toplevel->surface()->setPos(inner.topLeft());
+        return;
+    }
+
+    // Several in the same configuration: the last one
+    auto &places { s->arriving[toplevel] };
+    const UInt32 serial { toplevel->pendingConfiguration().serial };
+
+    if (!places.empty() && places.back().serial == serial)
+        places.back().pos = inner.topLeft();
+    else
+        places.push_back({ serial, inner.topLeft() });
+}
+
+// The tree is about to change: the lines of a resize in progress may go away.
+static void TreeChanges() noexcept
+{
+    s->lines.clear();
+    s->treeChanged = true;
 }
 
 static void Layout(const Key &key, bool again = true) noexcept
@@ -349,6 +410,7 @@ void Tiling::LayoutAll() noexcept
 // Puts a window on a side of a leaf.
 static void Insert(ToplevelRole &toplevel, Node *target, Side side, const Key &key) noexcept
 {
+    TreeChanges();
     auto leaf { std::make_unique<Node>() };
     leaf->window = &toplevel;
     s->where[&toplevel] = leaf.get();
@@ -402,6 +464,8 @@ static void Untile(ToplevelRole &toplevel, bool layout = true) noexcept
     if (it == s->where.end())
         return;
 
+    TreeChanges();
+    s->arriving.erase(&toplevel);
     Node *leaf { it->second };
     s->where.erase(it);
 
@@ -555,6 +619,8 @@ void Tiling::Activated(ToplevelRole *toplevel) noexcept
 // Everything again, from the windows there are.
 static void Retile() noexcept
 {
+    TreeChanges();
+    s->arriving.clear();
     s->roots.clear();
     s->where.clear();
     s->last.clear();
@@ -657,6 +723,10 @@ static void FindDrop() noexcept
     }
 }
 
+static void ResizeBegan(ToplevelRole &toplevel) noexcept;
+static void ResizeMoved(ToplevelRole &toplevel) noexcept;
+static void ResizeEnded(ToplevelRole &toplevel) noexcept;
+
 void Tiling::PointerMoved() noexcept
 {
     if (!s || !s->settings.enabled)
@@ -671,7 +741,19 @@ void Tiling::PointerMoved() noexcept
     if (!s->resizing.get())
         for (auto *session : seat()->toplevelResizeSessions())
             if (auto *toplevel { static_cast<ToplevelRole*>(session->toplevel()) }; session->isActive() && s->where.count(toplevel))
-                s->resizing = toplevel;
+                ResizeBegan(*toplevel);
+
+    if (ToplevelRole *resizing { s->resizing.get() })
+    {
+        if (s->treeChanged)
+            resizing->resizeSession().stop();
+
+        // Ended, maybe without a release seen here
+        if (resizing->resizeSession().isActive())
+            ResizeMoved(*resizing);
+        else
+            ResizeEnded(*resizing);
+    }
 
     if (!s->moving.get())
         return;
@@ -762,60 +844,167 @@ static void MoveEnded(ToplevelRole &toplevel) noexcept
     Tiling::LayoutAll();
 }
 
-// A tiled window was resized by hand: the line it shares with its neighbour moves.
+// The least a tile can take along an axis: its window's own minimum, and some room to grab it again.
+static Int32 MinLength(Node *node, bool horizontal, Int32 gap) noexcept
+{
+    if (node->leaf())
+    {
+        ToplevelRole *toplevel { node->window.get() };
+        const SkISize ssd { SSD::MinSize() };
+        Int32 min { horizontal ? ssd.width() : ssd.height() };
+
+        if (toplevel)
+        {
+            const SkISize own { Tabs::MinSize(*toplevel) };
+            min = std::max(min, horizontal ? own.width() : own.height());
+
+            if (!horizontal)
+                min += toplevel->pendingTitlebarHeight();
+        }
+
+        return min + gap;
+    }
+
+    // Its kids keep their shares
+    Float64 min { 1 };
+
+    for (size_t i = 0; i < node->kids.size(); i++)
+    {
+        const Float64 kid { Float64(MinLength(node->kids[i].get(), horizontal, gap)) };
+        min = std::max(min, node->horizontal == horizontal ? kid / std::max(node->shares[i], 0.001) : kid);
+    }
+
+    return Int32(std::ceil(min));
+}
+
+// The nearest row (or column) in which a tile has others past that edge: it moves the line there.
+static void AddLine(Node *leaf, bool horizontal, bool forward) noexcept
+{
+    for (Node *node { leaf }; node->parent; node = node->parent)
+    {
+        Node *parent { node->parent };
+        const size_t at { IndexIn(parent, node) };
+
+        if (parent->horizontal == horizontal && (forward ? at + 1 < parent->kids.size() : at > 0))
+        {
+            s->lines.push_back({ parent, at, forward, parent->shares });
+            return;
+        }
+    }
+}
+
+static void ResizeBegan(ToplevelRole &toplevel) noexcept
+{
+    s->resizing = &toplevel;
+    s->resizeFrom = toplevel.windowGeometry().size();
+    s->lines.clear();
+    s->treeChanged = false;
+
+    Node *leaf { s->where[&toplevel] };
+    const CZBitset<CZEdge> edges { toplevel.resizeEdges };
+
+    if (edges.has(CZEdgeLeft))        AddLine(leaf, true, false);
+    else if (edges.has(CZEdgeRight))  AddLine(leaf, true, true);
+
+    if (edges.has(CZEdgeTop))         AddLine(leaf, false, false);
+    else if (edges.has(CZEdgeBottom)) AddLine(leaf, false, true);
+}
+
+// The pointer moved while resizing: the room the window takes (or gives) comes from all those past the
+// edge dragged, each in proportion to its own. Without any (an edge of the screen), its size stays.
+static void ResizeMoved(ToplevelRole &toplevel) noexcept
+{
+    Key key;
+    const auto it { s->where.find(&toplevel) };
+
+    if (it == s->where.end() || !KeyOfNode(it->second, key))
+        return;
+
+    // What the session asks for, from the pointer
+    const SkISize wanted { toplevel.pendingConfiguration().size };
+    const Int32 gap { GapOf(s->roots[key].get()) };
+
+    for (const Line &line : s->lines)
+    {
+        Node *parent { line.parent };
+        const Float64 total { Float64(parent->horizontal ? parent->rect.width() : parent->rect.height()) };
+
+        if (total <= 0)
+            continue;
+
+        const size_t from { line.forward ? line.at + 1 : 0 }, to { line.forward ? parent->kids.size() : line.at };
+        Float64 others { 0 }, othersMin { 0 };
+
+        for (size_t i = from; i < to; i++)
+            others += line.shares[i];
+
+        for (size_t i = from; i < to; i++)
+            othersMin = std::max(othersMin, MinLength(parent->kids[i].get(), parent->horizontal, gap) * others / std::max(line.shares[i], 0.001));
+
+        // Neither side below its least (nor pushed to it if it was already)
+        const Float64 least { MinLength(parent->kids[line.at].get(), parent->horizontal, gap) - line.shares[line.at] * total };
+        const Float64 most { others * total - othersMin };
+        const Float64 grow { Float64(parent->horizontal ? wanted.width() - s->resizeFrom.width() : wanted.height() - s->resizeFrom.height()) };
+        const Float64 change { std::clamp(grow, std::min(0.0, least), std::max(0.0, most)) / total };
+
+        parent->shares[line.at] = line.shares[line.at] + change;
+
+        for (size_t i = from; i < to; i++)
+            parent->shares[i] = line.shares[i] * (others - change) / others;
+    }
+
+    s->live = true;
+    Layout(key, false);
+    s->live = false;
+}
+
 static void ResizeEnded(ToplevelRole &toplevel) noexcept
 {
     s->resizing.reset();
+    s->lines.clear();
+
     const auto it { s->where.find(&toplevel) };
     Key key;
 
-    if (it == s->where.end() || !toplevel.surface() || toplevel.isMaximized() || toplevel.isFullscreen() || !KeyOfNode(it->second, key))
+    if (it == s->where.end() || !KeyOfNode(it->second, key))
         return;
 
-    Node *leaf { it->second };
-    const SkIRect was { Inner(leaf->rect, GapOf(s->roots[key].get())) };
-    const SkIPoint pos { toplevel.surface()->pos() };
-    const SkISize size { toplevel.windowGeometry().width(), toplevel.windowGeometry().height() + toplevel.titlebarHeight() };
-    const SkIRect now { SkIRect::MakePtSize(pos, size) };
+    // The sizes on their way arrive, then all exactly in place (also the parked tabs, see Tabs)
+    s->live = true;
+    Layout(key);
+    s->live = false;
+}
 
-    const struct { Int32 delta; bool horizontal, forward; } edges[] {
-        { now.left() - was.left(), true, false },
-        { now.right() - was.right(), true, true },
-        { now.top() - was.top(), false, false },
-        { now.bottom() - was.bottom(), false, true },
-    };
+bool Tiling::Resizing(const ToplevelRole &toplevel) noexcept
+{
+    return s && s->settings.enabled && s->resizing.get() && s->where.count(const_cast<ToplevelRole*>(&toplevel));
+}
 
-    for (const auto &edge : edges)
+void Tiling::Committed(ToplevelRole &toplevel) noexcept
+{
+    if (!s)
+        return;
+
+    const auto it { s->arriving.find(&toplevel) };
+
+    if (it == s->arriving.end())
+        return;
+
+    // The place that goes with the size it has now
+    auto &places { it->second };
+    std::optional<SkIPoint> pos;
+
+    while (!places.empty() && places.front().serial <= toplevel.serial())
     {
-        if (std::abs(edge.delta) < 2)
-            continue;
-
-        // The nearest row (or column) in which this tile has a neighbour on that side
-        for (Node *node { leaf }; node->parent; node = node->parent)
-        {
-            Node *parent { node->parent };
-            const size_t at { IndexIn(parent, node) };
-
-            if (parent->horizontal != edge.horizontal || (edge.forward ? at + 1 >= parent->kids.size() : at == 0))
-                continue;
-
-            const size_t other { edge.forward ? at + 1 : at - 1 };
-            const Float64 total { Float64(edge.horizontal ? parent->rect.width() : parent->rect.height()) };
-
-            if (total <= 0)
-                break;
-
-            const Float64 change { (edge.forward ? edge.delta : -edge.delta) / total };
-            const Float64 a { std::max(MinShare, parent->shares[at] + change) };
-            const Float64 b { std::max(MinShare, parent->shares[other] - change) };
-            const Float64 both { parent->shares[at] + parent->shares[other] };
-            parent->shares[at] = both * a / (a + b);
-            parent->shares[other] = both * b / (a + b);
-            break;
-        }
+        pos = places.front().pos;
+        places.pop_front();
     }
 
-    Layout(key);
+    if (places.empty())
+        s->arriving.erase(it);
+
+    if (pos && toplevel.surface() && &toplevel != s->moving.get() && !toplevel.isMaximized() && !toplevel.isFullscreen())
+        toplevel.surface()->setPos(*pos);
 }
 
 void Tiling::PointerButton(const CZPointerButtonEvent &e) noexcept
@@ -848,6 +1037,9 @@ static void Apply() noexcept
     else if (was)
     {
         // Off: the windows stay where they are, free again
+        TreeChanges();
+        s->resizing.reset();
+        s->arriving.clear();
         s->roots.clear();
         s->where.clear();
         s->last.clear();

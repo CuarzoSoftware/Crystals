@@ -323,6 +323,14 @@ void ToplevelRole::unsetFullscreenRequest()
     leaveFullscreen(true);
 }
 
+void ToplevelRole::startResizeRequest(const CZEvent &triggeringEvent, CZBitset<CZEdge> edge)
+{
+    if (!resizeSession().isActive())
+        resizeEdges = edge;
+
+    LToplevelRole::startResizeRequest(triggeringEvent, edge);
+}
+
 void ToplevelRole::activateRequest()
 {
     // An app asking to be activated in another workspace: its dock icon bounces instead, unless the
@@ -715,6 +723,9 @@ void ToplevelRole::stateChanged(CZBitset<Changes> changes, const State &prev)
         restoredFromFullscreen();
 
     Workspaces::Sync(*this);
+
+    // Resized along with another tile: at the place that goes with its size
+    Tiling::Committed(*this);
 
     // Tiled if it should be, and back in its tile once restored from maximized or fullscreen
     Tiling::Check(*this);

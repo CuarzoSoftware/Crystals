@@ -1092,7 +1092,7 @@ static void SyncSizes(Group &g) noexcept
         return;
 
     // Still at an old size (e.g. just shown or snapped, or its resize just ended): once it takes the one it was given
-    if (shown->resizeSession().isActive() || shown->serial() != shown->pendingConfiguration().serial)
+    if (shown->resizeSession().isActive() || Tiling::Resizing(*shown) || shown->serial() != shown->pendingConfiguration().serial)
         return;
 
     const SkIRect rect { WindowRect(*shown) };

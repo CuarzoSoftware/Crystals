@@ -28,6 +28,9 @@ public:
     /// fullscreen (it goes back there).
     UInt32 desktopId { 0 };
 
+    /// The edges dragged by its last resize session (see Tiling)
+    CZBitset<CZEdge> resizeEdges;
+
     /// Wants the user's attention once mapped (see Attention::Request())
     bool attentionPending { false };
 
@@ -65,6 +68,7 @@ public:
     void unsetMinimizedRequest() override;
     void setFullscreenRequest(LOutput *preferredOutput) override;
     void unsetFullscreenRequest() override;
+    void startResizeRequest(const CZEvent &triggeringEvent, CZBitset<CZEdge> edge) override;
 
     /// From a dock (foreign toplevel) or an activation token: also leaves Exposé onto it.
     void activateRequest() override;

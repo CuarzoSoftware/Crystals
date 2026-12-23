@@ -463,7 +463,8 @@ static void Layout(Group &g) noexcept
         tab.title.setFontStyle(SkFontStyle(on ? SkFontStyle::kSemiBold_Weight : SkFontStyle::kMedium_Weight, SkFontStyle::kNormal_Width, SkFontStyle::kUpright_Slant));
         tab.title.layout().setPosition(YGEdgeLeft, TabPadding + IconSize + 8);
         tab.title.layout().setPosition(YGEdgeTop, (TabHeight - TitleSize - 4) / 2.f);
-        tab.title.layout().setWidth(std::max(1, w - (TabPadding + IconSize + 8) - TabPadding));
+        // Not its width: the text sets it to its own each time it or its style changes
+        tab.title.layout().setMaxWidth(std::max(1, w - (TabPadding + IconSize + 8) - TabPadding));
 
         // A thin line before a tab, unless it or the one before is the shown one
         const bool line { i > 0 && !on && i - 1 != g.shown };

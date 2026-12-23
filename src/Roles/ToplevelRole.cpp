@@ -18,6 +18,8 @@
 #include <Louvre/Seat/LKeyboard.h>
 #include <Louvre/Seat/LPointer.h>
 #include <Louvre/Roles/LSurface.h>
+#include <Louvre/Roles/LToplevelMoveSession.h>
+#include <Louvre/Roles/LToplevelResizeSession.h>
 #include <Louvre/Seat/LOutput.h>
 #include <Louvre/Cursor/LCursor.h>
 #include <Decorations/SSD.h>
@@ -36,7 +38,34 @@
 #include <functional>
 #include <algorithm>
 
-ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params) {}
+// Louvre's default constraints, but the bar of its tabs (see Tabs) stays below the top bar too
+static LMargins Constraints(const LToplevelRole &toplevel) noexcept
+{
+    LOutput *output { cursor()->output() };
+    LMargins constraints { toplevel.calculateConstraintsFromOutput(output) };
+
+    if (output && Tabs::Grouped(static_cast<const ToplevelRole&>(toplevel)))
+    {
+        const SkIPoint area { output->pos() + output->availableGeometry().topLeft() };
+        constraints.top = area.y() + Tabs::BarSpace(SkIRect::MakePtSize(area, { 1, 1 }), output);
+    }
+
+    return constraints;
+}
+
+ToplevelRole::ToplevelRole(const void *params) noexcept : LToplevelRole(params)
+{
+    // Asked before each update: what's set when a session starts is replaced
+    moveSession().setOnBeforeUpdateCallback([](LToplevelMoveSession *session) {
+        LMargins constraints { Constraints(*session->toplevel()) };
+        constraints.bottom = CZEdgeDisabled;
+        session->setConstraints(constraints);
+    });
+
+    resizeSession().setOnBeforeUpdateCallback([](LToplevelResizeSession *session) {
+        session->setConstraints(Constraints(*session->toplevel()));
+    });
+}
 
 ToplevelRole::~ToplevelRole()
 {

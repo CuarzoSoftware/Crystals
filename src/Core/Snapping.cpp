@@ -414,14 +414,6 @@ void Snapping::PointerMoved() noexcept
                 s->moving = toplevel;
                 s->moveStart = cursor()->pos();
                 s->restored = false;
-
-                // A group's bar stays below the menu bar too
-                if (LOutput *output { cursor()->output() }; output && Tabs::Grouped(*toplevel))
-                {
-                    LMargins c { session->constraints() };
-                    c.top = output->pos().y() + output->availableGeometry().y() + Tabs::BarHeight();
-                    session->setConstraints(c);
-                }
             }
 
     ToplevelRole *toplevel { s->moving.get() };

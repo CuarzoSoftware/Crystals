@@ -19,8 +19,8 @@
  * 4 px, the shown one lighter.
  *
  * - Clicking a tab shows its window at the same place and size. The others are parked away (not
- *   drawn, no input), like windows of a workspace out of view. They're resized with the shown one,
- *   so they're ready at its size.
+ *   drawn, no input), like windows of a workspace out of view. They get the size of the
+ *   shown one when it changes (once the resize ends, if it's by hand), so they're ready at it.
  * - Maximizing any window of a group makes the group fill the available area, the bar above its
  *   windows: like dragging it to the top of the screen, they don't get the maximized state, only
  *   the size (see Snapping::Fill()). Maximizing again takes it back. A maximized window that gets

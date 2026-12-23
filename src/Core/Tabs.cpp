@@ -933,8 +933,9 @@ static Group *Known(Group *g) noexcept;
 static void HideTip() noexcept;
 static void RestoreGroup(Group &g, ToplevelRole *front, bool activate = true) noexcept;
 
-// The parked windows get the size of the shown one as it changes, not once shown: switching tabs
-// would show them at their old size until they redraw.
+// The parked windows get the size of the shown one once it has a new one, not once shown: switching
+// tabs would show them at their old size until they redraw. Resized by hand, only when that ends:
+// they aren't seen, no need for them to redraw at each step.
 static void SyncSizes(Group &g) noexcept
 {
     ToplevelRole *shown { g.shownWindow() };
@@ -942,9 +943,8 @@ static void SyncSizes(Group &g) noexcept
     if (!shown || !shown->surface() || g.minimized || g.stillsPending || shown->isFullscreen())
         return;
 
-    // Still at an old size (e.g. just shown or snapped): once it takes the one it was given. While
-    // resized by hand there's always a newer one: each size it takes
-    if (!shown->resizeSession().isActive() && shown->serial() != shown->pendingConfiguration().serial)
+    // Still at an old size (e.g. just shown or snapped, or its resize just ended): once it takes the one it was given
+    if (shown->resizeSession().isActive() || shown->serial() != shown->pendingConfiguration().serial)
         return;
 
     const SkIRect rect { WindowRect(*shown) };

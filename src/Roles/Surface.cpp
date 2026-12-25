@@ -82,6 +82,10 @@ void Surface::parentChanged() noexcept
             break;
         }
     }
+
+    // A dialog shows its window's menus (see Client::setActiveHeavenClient())
+    if (toplevel() && seat()->activeToplevel() == toplevel())
+        GetCompositor()->updateActiveHeavenClient();
 }
 
 // Its outputs decide again whether to turn v-sync off (see Output::syncVSync())

@@ -21,7 +21,7 @@ A macOS-like desktop for Linux. Crystals is the Wayland compositor of Cuarzo OS,
 - **Finger Swipe Gestures:** touchpad gestures follow the fingers and finish with springy animations.
 - **Desktop Icons:** files of the desktop folder and connected disks, with thumbnails, drag and drop and rubber band selection ([Desk](https://github.com/CuarzoSoftware/Desk)).
 - **Dock:** an auto-hiding dock with pinned and running apps, minimized windows, launch bounces and a trash ([Shelf](https://github.com/CuarzoSoftware/Shelf)).
-- **Global Menu Bar:** the menus of the active app at the top of the screen ([Firmament](https://github.com/CuarzoSoftware/Firmament) and [Heaven](https://github.com/CuarzoSoftware/Heaven)).
+- **Global Menu Bar:** the menus of the active app at the top of the screen ([Firmament](https://github.com/CuarzoSoftware/Firmament) and [Heaven](https://github.com/CuarzoSoftware/Heaven)). GTK apps show theirs too with [cz-appmenu](https://github.com/CuarzoSoftware/vala-panel-appmenu) installed.
 - **Settings App:** System Settings with a sidebar and searchable sections, like macOS's ([Settings](https://github.com/CuarzoSoftware/Settings)).
 - **Control Panel:** quick toggles (Wi-Fi, Dark Mode, ...), Wi-Fi networks, volume and sound devices, and Now Playing, from the menu bar.
 - **Color Scheme:** light and dark modes, switched instantly across the desktop and its apps.

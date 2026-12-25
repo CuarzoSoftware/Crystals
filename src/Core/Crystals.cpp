@@ -4,6 +4,7 @@
 #include <Louvre/Protocols/BackgroundBlur/GBackgroundBlurManager.h>
 #include <Louvre/Protocols/InvisibleRegion/GInvisibleRegionManager.h>
 #include <Louvre/Protocols/SvgPath/GSvgPathManager.h>
+#include <Louvre/Protocols/AppMenu/GAppMenuManager.h>
 #include <Louvre/Cursor/LCursor.h>
 #include <Louvre/Cursor/LCursorSource.h>
 #include <Louvre/LGlobal.h>
@@ -123,6 +124,9 @@ void Crystals::initialized() noexcept
                 }
             }
         });
+
+        heaven->onBarProtocolsChanged.subscribe(this, [this](){ updateAppMenuGlobal(); });
+        updateAppMenuGlobal();
 
         heaven->onCloseActiveClient.subscribe(this, [this](){
             if (seat()->activeToplevel())
@@ -285,6 +289,26 @@ Client *Crystals::deskClient() const noexcept
             return static_cast<Client*>(surface->client());
 
     return nullptr;
+}
+
+void Crystals::updateAppMenuGlobal() noexcept
+{
+    const auto protocols { heaven->barProtocols() };
+
+    // Without a bar it stays: it may be restarting, and apps only look for it when they start
+    if (protocols.isEmpty())
+        return;
+
+    if (protocols.has(HNMenuProtocol::DBusMenu))
+    {
+        if (!wellKnownGlobals.AppMenuManager)
+            createGlobal<Protocols::AppMenu::GAppMenuManager>();
+    }
+    else if (wellKnownGlobals.AppMenuManager)
+    {
+        removeGlobal(wellKnownGlobals.AppMenuManager);
+        wellKnownGlobals.AppMenuManager.reset();
+    }
 }
 
 void Crystals::updateActiveHeavenClient() noexcept

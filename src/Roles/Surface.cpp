@@ -182,6 +182,13 @@ void Surface::mappingChanged()
         GetCompositor()->updateActiveHeavenClient();
 }
 
+void Surface::appMenuChanged()
+{
+    // The menus of a window (or its dialogs', see Client::setActiveHeavenClient())
+    if (seat()->activeToplevel() && seat()->activeToplevel()->client() == client())
+        GetCompositor()->updateActiveHeavenClient();
+}
+
 void Surface::initWorkspaceClip() noexcept
 {
     workspaceClip.setPassive(); // Pure structure (see Scene)

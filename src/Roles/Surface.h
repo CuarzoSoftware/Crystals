@@ -31,6 +31,7 @@ public:
     void parentChanged() noexcept override;
     void mappingChanged() override;
     void prefersVSyncChanged() override;
+    void appMenuChanged() override;
 
     void raised() noexcept override;
     void layerChanged() noexcept override;

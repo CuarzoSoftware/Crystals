@@ -65,6 +65,12 @@ public:
     void updateActiveHeavenClient() noexcept;
 
     /**
+     * @brief Lets apps tell where their DBusMenu menus are (org_kde_kwin_appmenu, e.g. GTK ones with
+     *        appmenu-gtk-module) only if the bar can show them.
+     */
+    void updateAppMenuGlobal() noexcept;
+
+    /**
      * @brief The desktop was clicked: it becomes the active "app" (its menus show right away) and
      *        the active toplevel is deactivated, until a toplevel is activated again.
      */

@@ -2,6 +2,7 @@
 #include <Core/Crystals.h>
 #include <Core/Types.h>
 #include <Louvre/Roles/LToplevelRole.h>
+#include <Louvre/Roles/LSurface.h>
 #include <cctype>
 #include <filesystem>
 #include <system_error>
@@ -72,5 +73,11 @@ void Client::setActiveHeavenClient(LToplevelRole *toplevel, const std::string &a
     if (appPid)
         pid = *appPid;
 
-    heaven->setActiveClient(dbusId, pid, uid, gid, appId, appName);
+    // Its DBusMenu menus, for apps that aren't Heaven clients. Dialogs without them show their window's.
+    HNDBusMenuAddress dbusMenu;
+
+    for (LSurface *surface = toplevel ? toplevel->surface() : nullptr; surface && dbusMenu.empty(); surface = surface->parent())
+        dbusMenu = { surface->appMenu().serviceName, surface->appMenu().objectPath };
+
+    heaven->setActiveClient(dbusId, pid, uid, gid, appId, appName, dbusMenu);
 }

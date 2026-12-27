@@ -38,6 +38,15 @@ public:
     /// An output drew a frame: once animations end (workspaces, Exposé, windows...), scheduleRefresh().
     void outputPainted() noexcept;
 
+    /**
+     * @brief A button was pressed or released on a surface, once its client got it: activates what was clicked.
+     *
+     * Also called for pens, whose events don't go through the pointer (see Tablet).
+     *
+     * @param surface The surface, `nullptr` if it went away.
+     */
+    void surfaceClicked(LSurface *surface, UInt32 button, bool pressed) noexcept;
+
     // Not while a drag shows its own (see DND)
     void setCursorRequest(std::shared_ptr<LCursorSource> source) noexcept override;
 

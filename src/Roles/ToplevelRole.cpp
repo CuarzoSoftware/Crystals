@@ -17,6 +17,7 @@
 #include <Louvre/Seat/LSeat.h>
 #include <Louvre/Seat/LKeyboard.h>
 #include <Louvre/Seat/LPointer.h>
+#include <Louvre/Seat/LTablet.h>
 #include <Louvre/Roles/LSurface.h>
 #include <Louvre/Roles/LToplevelMoveSession.h>
 #include <Louvre/Roles/LToplevelResizeSession.h>
@@ -683,6 +684,8 @@ void ToplevelRole::minimizedChanged()
     {
         if (surface()->hasPointerFocus())
             seat()->pointer()->setFocus(nullptr);
+
+        seat()->tablet()->clearFocus(surface());
 
         if (surface()->hasKeyboardFocus())
             seat()->keyboard()->setFocus(nullptr);

@@ -8,6 +8,7 @@
 #include <Louvre/Seat/LSeat.h>
 #include <Louvre/Seat/LKeyboard.h>
 #include <Louvre/Seat/LPointer.h>
+#include <Louvre/Seat/LTablet.h>
 #include <Louvre/Roles/LSurface.h>
 #include <Louvre/Roles/LToplevelRole.h>
 #include <Louvre/Manager/LSessionLockManager.h>
@@ -165,6 +166,7 @@ static void HideDesktop() noexcept
     // Nothing has the keyboard or the pointer meanwhile (they'd get what's typed)
     seat()->keyboard()->setFocus(nullptr);
     seat()->pointer()->setFocus(nullptr);
+    seat()->tablet()->clearFocus();
     compositor()->repaintAllOutputs();
 }
 

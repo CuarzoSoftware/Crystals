@@ -8,6 +8,7 @@
 #include <Core/CZCore.h>
 #include <AK/AKApp.h>
 #include <Seat/Pointer.h>
+#include <Seat/Tablet.h>
 #include <Seat/Seat.h>
 #include <Core/Crystals.h>
 #include <Louvre/Seat/LSeat.h>
@@ -175,6 +176,10 @@ void Pointer::refresh() noexcept
     if (CaptureUI::Active() || held())
         return;
 
+    // A pen over an app that supports tablets
+    if (static_cast<Tablet*>(seat()->tablet())->refresh())
+        return;
+
     // Exposé has its own hover, updated once its windows stop moving
     if (Expose::Active() && !SessionLockManager::IsLocked())
     {
@@ -192,13 +197,16 @@ void Pointer::refresh() noexcept
 void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
     // Zoomed (see Zoom): the cursor moves as fast on screen as without zoom, and the magnified part
-    // follows it (see Output::paintGL(), also when the cursor is hidden)
+    // follows it (see Output::paintGL(), also when the cursor is hidden). Not slowed with a pen: the
+    // cursor goes to the point of the tablet it's at.
     static bool slowed { false };
 
     if (const Float32 factor { Zoom::CursorFactor() }; factor > 1.f && !slowed)
     {
         CZPointerMoveEvent slow { e };
-        slow.delta.scale(1.f / factor);
+        if (!e.pen)
+            slow.delta.scale(1.f / factor);
+
         slowed = true;
         pointerMoveEvent(slow);
         slowed = false;
@@ -435,8 +443,8 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
 
     if (!focus() && !seat()->dnd()->dragging())
     {
-        // Louvre doesn't stop move/resize sessions without a focused surface (e.g. started from the
-        // decorations).
+        // Move/resize sessions (e.g. started from the decorations): stopped here, as the release may not
+        // reach Louvre.
         if (!e.pressed && e.button == BTN_LEFT)
         {
             for (auto it = seat()->toplevelResizeSessions().begin(); it != seat()->toplevelResizeSessions().end();)
@@ -458,22 +466,27 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
         return;
 
     // The release of a press whose surface went away (e.g. a menu that closed on the press): no one
-    // gets it. Louvre would give it, and the keyboard focus, to whatever is behind.
+    // gets it.
     if (!e.pressed && !focus() && !seat()->dnd()->dragging())
         return;
 
     LPointer::pointerButtonEvent(e);
+    surfaceClicked(focus(), e.button, e.pressed);
+    CZCore::Get()->sendEvent(e, *AKApp::Get());
+}
 
+void Pointer::surfaceClicked(LSurface *surface, UInt32 button, bool pressed) noexcept
+{
     // Clicking the desktop deactivates the active toplevel, so the desktop's menus show (like
     // clicking the desktop on macOS makes Finder the active app).
     // Clicking a panel that takes no keyboard input (the top bar, the dock): the active window keeps
     // the keyboard focus (Louvre gives it to whatever is clicked), so it stays active.
-    if (e.pressed && focus())
+    if (pressed && surface)
     {
-        LSurface *clicked { focus()->parent() ? focus()->topmostParent() : focus() };
+        LSurface *clicked { surface->parent() ? surface->topmostParent() : surface };
 
         // What Louvre gave the keyboard to (subsurfaces never get it, their closest ancestor does)
-        LSurface *focused { focus() };
+        LSurface *focused { surface };
         while (focused->subsurface() && focused->parent())
             focused = focused->parent();
 
@@ -481,7 +494,7 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
         // window). Otherwise a right click opening a menu (a popup grabbing the keyboard) gives it
         // back, once closed, to the window that had it before, not to the surface clicked: e.g. the
         // desktop's New Folder or Rename couldn't be typed into until clicked again.
-        if (e.button != BTN_LEFT && !seat()->keyboard()->grab() && seat()->keyboard()->focus() != focused &&
+        if (button != BTN_LEFT && !seat()->keyboard()->grab() && seat()->keyboard()->focus() != focused &&
             !focused->popup() && !focused->isSubchildOf(LSurface::Popup) &&
             !(clicked->layerRole() && clicked->layerRole()->keyboardInteractivity() == LLayerRole::NoInteractivity))
         {
@@ -496,25 +509,24 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
             seat()->keyboard()->setFocus(seat()->activeToplevel() ? seat()->activeToplevel()->surface() : nullptr);
     }
 
-    if (e.pressed && Crystals::IsDesk(focus()))
+    if (pressed && Crystals::IsDesk(surface))
         GetCompositor()->activateDesk();
-    else if (e.pressed && focus() && GetCompositor()->deskActive())
+    else if (pressed && surface && GetCompositor()->deskActive())
     {
         // Back to a window that may still count as activated (its deactivation not acked yet):
         // activate it again explicitly. The closest one (a popup's window, not its parent's: e.g.
         // a portal's file chooser over another app's window)
-        LSurface *surface { focus() };
-        while (!surface->toplevel() && surface->parent())
-            surface = surface->parent();
+        LSurface *window { surface };
+        while (!window->toplevel() && window->parent())
+            window = window->parent();
 
-        if (auto *toplevel { surface->toplevel() })
+        if (auto *toplevel { window->toplevel() })
         {
             toplevel->configureState(toplevel->pendingConfiguration().windowState | CZWinActivated);
             GetCompositor()->deactivateDesk();
             GetCompositor()->updateActiveHeavenClient();
         }
     }
-    CZCore::Get()->sendEvent(e, *AKApp::Get());
 }
 
 void Pointer::pointerScrollEvent(const CZPointerScrollEvent &e)

@@ -29,6 +29,7 @@
 #include <Seat/Seat.h>
 #include <Seat/Output.h>
 #include <Seat/Pointer.h>
+#include <Seat/Tablet.h>
 #include <Seat/DND.h>
 #include <Effects/DNDReturnAnimation.h>
 #include <Seat/Keyboard.h>
@@ -49,6 +50,7 @@
 #include <Core/KeyboardSettings.h>
 #include <Core/TrackpadSettings.h>
 #include <Core/MouseSettings.h>
+#include <Core/TabletSettings.h>
 #include <Core/Snapping.h>
 #include <Core/Tabs.h>
 #include <Core/Tiling.h>
@@ -89,6 +91,7 @@ void Crystals::initialized() noexcept
     SSD::WarmUp(); // Not when the first decorated window appears (the font lookup stalls)
     TrackpadSettings::Init();
     MouseSettings::Init();
+    TabletSettings::Init();
     Tiling::Init();
     Snapping::Init();
     AccessibilitySettings::Init();
@@ -454,6 +457,7 @@ void Crystals::uninitialized() noexcept
     SleepLock::Clear();
     TrackpadSettings::Clear();
     MouseSettings::Clear();
+    TabletSettings::Clear();
     Tiling::Clear();
     Snapping::Clear();
     Tabs::Clear();
@@ -493,6 +497,8 @@ LFactoryObject *Crystals::createObjectRequest(LFactoryObject::Type objectType, c
         return new Seat(params);
     case LFactoryObject::Type::LPointer:
         return new Pointer(params);
+    case LFactoryObject::Type::LTablet:
+        return new Tablet(params);
     case LFactoryObject::Type::LActivationTokenManager:
         return new ActivationTokenManager(params);
     case LFactoryObject::Type::LKeyboard:

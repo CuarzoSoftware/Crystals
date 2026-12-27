@@ -15,6 +15,7 @@ class Crystals;
 
 class Seat;
 class Pointer;
+class Tablet;
 class Output;
 
 /* Roles */

@@ -11,6 +11,7 @@
 #include <Louvre/Seat/LOutput.h>
 #include <Louvre/Seat/LKeyboard.h>
 #include <Louvre/Seat/LPointer.h>
+#include <Louvre/Seat/LTablet.h>
 #include <Louvre/Roles/LSurface.h>
 #include <Louvre/Roles/LSessionLockRole.h>
 #include <Louvre/Roles/LSubsurfaceRole.h>
@@ -39,6 +40,7 @@ void SessionLockManager::stateChanged()
     {
         // Back to the active window
         seat()->pointer()->setFocus(nullptr);
+        seat()->tablet()->clearFocus();
         seat()->keyboard()->setFocus(seat()->activeToplevel() ? seat()->activeToplevel()->surface() : nullptr);
     }
 

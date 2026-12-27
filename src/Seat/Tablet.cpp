@@ -18,10 +18,8 @@
 #include <Effects/Expose.h>
 #include <Effects/ShowDesktop.h>
 #include <Effects/TopbarAutoHide.h>
-#include <Effects/WindowSwitcher.h>
 #include <Effects/Zoom.h>
 #include <Capture/CaptureUI.h>
-#include <Capture/FloatingThumbnail.h>
 #include <Capture/ScreenRecorder.h>
 #include <AK/AKApp.h>
 #include <Core/ShellBus.h>
@@ -142,10 +140,7 @@ TabletSettings::Action Tablet::end(const void *source, UInt32 button, const CZIn
 
 bool Tablet::emulatesPointer(LTabletTool &tool, LSurface *surface)
 {
-    return LTablet::emulatesPointer(tool, surface) || SessionLockManager::IsLocked() ||
-        CaptureUI::Active() || Expose::Active() || ShowDesktop::Active() || WindowSwitcher::Active() ||
-        SSD::ButtonPressed() || SSD::HitAt(tool.globalPos()).ssd ||
-        (FloatingThumbnail::Shown() && FloatingThumbnail::PointerMove(tool.globalPos()));
+    return LTablet::emulatesPointer(tool, surface) || SessionLockManager::IsLocked() || Pointer::HandledAt(tool.globalPos());
 }
 
 void Tablet::setCursorRequest(LTabletTool &tool, std::shared_ptr<LCursorSource> source) noexcept

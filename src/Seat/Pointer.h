@@ -16,7 +16,7 @@ public:
     // The wheel scrolls as fast as chosen in System Settings (see MouseSettings)
     void pointerScrollEvent(const CZPointerScrollEvent &e) override;
 
-    // Three finger swipes switch workspaces (see Workspaces), others go to clients
+    // Three finger swipes switch workspaces, open Exposé or show the desktop (see SystemSwipe), others go to clients
     void pointerSwipeBeginEvent(const CZPointerSwipeBeginEvent &e) override;
     void pointerSwipeUpdateEvent(const CZPointerSwipeUpdateEvent &e) override;
     void pointerSwipeEndEvent(const CZPointerSwipeEndEvent &e) override;
@@ -49,6 +49,10 @@ public:
 
     // Not while a drag shows its own (see DND)
     void setCursorRequest(std::shared_ptr<LCursorSource> source) noexcept override;
+
+    /// Whether what's at @p pos is handled here with pointer events (Exposé, the decorations, the screenshot
+    /// interface...), not by a client: pens and fingers become the pointer there (see Tablet and Touch).
+    static bool HandledAt(const SkPoint &pos) noexcept;
 
     /// Shows the cursor with a shape of the theme.
     static void SetShape(CZCursorShape shape) noexcept;

@@ -7,6 +7,7 @@
 #include <Core/Events/CZPointerMoveEvent.h>
 #include <Core/CZCore.h>
 #include <AK/AKApp.h>
+#include <Seat/SystemSwipe.h>
 #include <Seat/Pointer.h>
 #include <Seat/Tablet.h>
 #include <Seat/Seat.h>
@@ -118,6 +119,13 @@ static Target CurrentTarget(const LSurface *focus) noexcept
     return t;
 }
 
+bool Pointer::HandledAt(const SkPoint &pos) noexcept
+{
+    return CaptureUI::Active() || Expose::Active() || ShowDesktop::Active() || WindowSwitcher::Active() ||
+        SSD::ButtonPressed() || SSD::HitAt(pos).ssd ||
+        (FloatingThumbnail::Shown() && FloatingThumbnail::PointerMove(pos));
+}
+
 bool Pointer::held() const noexcept
 {
     return !pressedButtons.empty() || draggingSurface() || PointerSessionsActive() || seat()->dnd()->dragging() ||
@@ -197,14 +205,14 @@ void Pointer::refresh() noexcept
 void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
 {
     // Zoomed (see Zoom): the cursor moves as fast on screen as without zoom, and the magnified part
-    // follows it (see Output::paintGL(), also when the cursor is hidden). Not slowed with a pen: the
-    // cursor goes to the point of the tablet it's at.
+    // follows it (see Output::paintGL(), also when the cursor is hidden). Not slowed with a pen or a
+    // finger: the cursor goes to the point they are at.
     static bool slowed { false };
 
     if (const Float32 factor { Zoom::CursorFactor() }; factor > 1.f && !slowed)
     {
         CZPointerMoveEvent slow { e };
-        if (!e.pen)
+        if (!e.pen && !e.touchId)
             slow.delta.scale(1.f / factor);
 
         slowed = true;
@@ -558,12 +566,10 @@ void Pointer::pointerScrollEvent(const CZPointerScrollEvent &e)
     LPointer::pointerScrollEvent(scaled);
 }
 
-// Three finger swipes: the first few units decide. Horizontal ones switch workspaces (see
-// Workspaces), vertical ones open/close Exposé (see Expose), or, down while it's closed, show the
-// desktop (and up leaves it, see ShowDesktop). Others, and those turned off in System Settings
-// (see TrackpadSettings), go to clients.
-enum class SwipeAxis { None, Undecided, Horizontal, Vertical, Desktop };
-static SwipeAxis s_swipeAxis { SwipeAxis::None };
+// Three finger swipes: the first few units decide which one (see SystemSwipe). Others, and those turned
+// off in System Settings (see TrackpadSettings), go to clients.
+static SystemSwipe s_swipe;
+static bool s_swipeUndecided { false };
 static SkPoint s_swipeStart {};
 static CZPointerSwipeBeginEvent s_swipeBegin; // Sent to the client if the swipe turns out to be its
 static constexpr SkScalar SwipeDecideDistance { 12.f };
@@ -578,93 +584,53 @@ void Pointer::pointerSwipeBeginEvent(const CZPointerSwipeBeginEvent &e)
         return;
     }
 
-    s_swipeAxis = SwipeAxis::Undecided;
+    s_swipeUndecided = true;
     s_swipeStart = SkPoint::Make(0, 0);
     s_swipeBegin = e;
 }
 
 void Pointer::pointerSwipeUpdateEvent(const CZPointerSwipeUpdateEvent &e)
 {
-    switch (s_swipeAxis)
-    {
-    case SwipeAxis::None:
-        LPointer::pointerSwipeUpdateEvent(e);
-        return;
-    case SwipeAxis::Undecided:
+    if (s_swipeUndecided)
     {
         s_swipeStart += e.delta;
 
         if (s_swipeStart.length() < SwipeDecideDistance)
             return;
 
-        const bool sideways { std::abs(s_swipeStart.x()) > std::abs(s_swipeStart.y()) };
+        s_swipeUndecided = false;
 
-        // Sideways switches workspaces (Exposé too, see Expose), up/down opens/closes Exposé
-        if (sideways && TrackpadSettings::WorkspaceSwipe())
+        if (s_swipe.begin(s_swipeStart, { TrackpadSettings::WorkspaceSwipe(), TrackpadSettings::Expose(), TrackpadSettings::ShowDesktop() }))
         {
-            s_swipeAxis = SwipeAxis::Horizontal;
-            ShowDesktop::Leave(); // The windows moved aside come back
-            Workspaces::SwipeBegin(3);
-            Workspaces::SwipeUpdate(3, s_swipeStart);
+            s_swipe.update(s_swipeStart);
+            return;
         }
-        else if (!sideways && TrackpadSettings::ShowDesktop() && (ShowDesktop::Active() || (!Expose::Active() && s_swipeStart.y() > 0.f)))
-        {
-            s_swipeAxis = SwipeAxis::Desktop;
-            ShowDesktop::SwipeBegin();
-            ShowDesktop::SwipeUpdate(s_swipeStart);
-        }
-        else if (!sideways && TrackpadSettings::Expose() && !ShowDesktop::Active() && (Expose::Active() || s_swipeStart.y() < 0.f))
-        {
-            s_swipeAxis = SwipeAxis::Vertical;
-            Expose::SwipeBegin();
-            Expose::SwipeUpdate(s_swipeStart);
-        }
-        else
-        {
-            // Turned off: the client's, from its start
-            s_swipeAxis = SwipeAxis::None;
-            LPointer::pointerSwipeBeginEvent(s_swipeBegin);
-            CZPointerSwipeUpdateEvent update { e };
-            update.delta = s_swipeStart;
-            LPointer::pointerSwipeUpdateEvent(update);
-        }
+
+        // Turned off: the client's, from its start
+        LPointer::pointerSwipeBeginEvent(s_swipeBegin);
+        CZPointerSwipeUpdateEvent update { e };
+        update.delta = s_swipeStart;
+        LPointer::pointerSwipeUpdateEvent(update);
         return;
     }
-    case SwipeAxis::Horizontal:
-        Workspaces::SwipeUpdate(e.fingers, e.delta);
-        return;
-    case SwipeAxis::Vertical:
-        Expose::SwipeUpdate(e.delta);
-        return;
-    case SwipeAxis::Desktop:
-        ShowDesktop::SwipeUpdate(e.delta);
-        return;
-    }
+
+    if (s_swipe.kind() == SystemSwipe::Kind::None)
+        LPointer::pointerSwipeUpdateEvent(e);
+    else
+        s_swipe.update(e.delta);
 }
 
 void Pointer::pointerSwipeEndEvent(const CZPointerSwipeEndEvent &e)
 {
-    const SwipeAxis axis { s_swipeAxis };
-    s_swipeAxis = SwipeAxis::None;
     scheduleRefresh();
 
-    switch (axis)
-    {
-    case SwipeAxis::None:
+    // Lifted before moving enough
+    if (s_swipeUndecided)
+        s_swipeUndecided = false;
+    else if (s_swipe.kind() == SystemSwipe::Kind::None)
         LPointer::pointerSwipeEndEvent(e);
-        break;
-    case SwipeAxis::Horizontal:
-        Workspaces::SwipeEnd(e.cancelled);
-        break;
-    case SwipeAxis::Vertical:
-        Expose::SwipeEnd(e.cancelled);
-        break;
-    case SwipeAxis::Desktop:
-        ShowDesktop::SwipeEnd(e.cancelled);
-        break;
-    default:
-        break;
-    }
+    else
+        s_swipe.end(e.cancelled);
 }
 
 // A four finger pinch being followed: Launchpad's, not the clients'

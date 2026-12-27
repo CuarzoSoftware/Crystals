@@ -30,6 +30,7 @@
 #include <Seat/Output.h>
 #include <Seat/Pointer.h>
 #include <Seat/Tablet.h>
+#include <Seat/Touch.h>
 #include <Seat/DND.h>
 #include <Effects/DNDReturnAnimation.h>
 #include <Seat/Keyboard.h>
@@ -499,6 +500,8 @@ LFactoryObject *Crystals::createObjectRequest(LFactoryObject::Type objectType, c
         return new Pointer(params);
     case LFactoryObject::Type::LTablet:
         return new Tablet(params);
+    case LFactoryObject::Type::LTouch:
+        return new Touch(params);
     case LFactoryObject::Type::LActivationTokenManager:
         return new ActivationTokenManager(params);
     case LFactoryObject::Type::LKeyboard:

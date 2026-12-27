@@ -1,3 +1,4 @@
+#include <Core/AccessibilitySettings.h>
 #include <Core/SleepLock.h>
 #include <Roles/ToplevelRole.h>
 #include <Louvre/Roles/LBaseSurfaceRole.h>
@@ -103,7 +104,8 @@ void Output::paintGL()
 
     // Before laying out the scene: it may be presented directly (see scanoutCandidate()), not zoomed
     updateScanoutFeedback();
-    Surface *scanoutSurface { zoomed ? nullptr : scanoutCandidate() };
+    const bool onlyNewDamage { AccessibilitySettings::OnlyNewDamage() };
+    Surface *scanoutSurface { zoomed || onlyNewDamage ? nullptr : scanoutCandidate() };
 
     auto surface { RSurface::WrapImage(image()) };
     surface->setGeometry({
@@ -115,6 +117,24 @@ void Output::paintGL()
     auto target { res->target };
     target->surface = surface;
     target->age = imageAge();
+
+    /* Debugging (see AccessibilitySettings): over black, only what changed since the previous frame
+     * (age 1: not also what this image missed). Once turned off, the images have nothing else: the
+     * whole screen is repainted. */
+    if (onlyNewDamage)
+    {
+        target->age = 1;
+
+        if (auto pass { surface->beginPass(RPassCap_Painter) })
+        {
+            pass->getPainter()->setColor(SK_ColorBLACK);
+            pass->getPainter()->clear();
+        }
+    }
+    else if (m_onlyNewDamage)
+        target->age = 0;
+
+    m_onlyNewDamage = onlyNewDamage;
 
     // Transformed (rotated, flipped): the previous frames' content (and their damage) is laid out
     // differently, the whole screen is repainted
@@ -236,6 +256,12 @@ void Output::paintGL()
         damage.op(SkIRect::MakeSize(size()), SkRegion::kIntersect_Op);
     }
 
+    const bool changed { !damage.isEmpty() };
+
+    // Cleared: everything outside of the damage changed too
+    if (onlyNewDamage)
+        damage.setRect(SkIRect::MakeSize(size()));
+
     Workspaces::EndRender();
 
     // Requested (see Screenshot::Take()), or recorded (see ScreenRecorder): this frame as shown,
@@ -257,7 +283,7 @@ void Output::paintGL()
      * step changes nothing anywhere (e.g. less than a pixel).
      * Exposé's hidden windows get their frame callbacks when they draw (see Expose::SurfaceDamaged())
      * and at its heartbeat. */
-    if (core->hasRunningAnimations() && (!damage.isEmpty() || compositor()->outputs().empty() || compositor()->outputs().front() == this))
+    if (core->hasRunningAnimations() && (changed || compositor()->outputs().empty() || compositor()->outputs().front() == this))
         repaint();
 
     // Animations that ended may have left something else under the still cursor

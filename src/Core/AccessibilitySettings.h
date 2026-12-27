@@ -18,6 +18,8 @@
  *   SurfaceBlurManager), so their menus, bars and sidebars are opaque. Applied to the windows
  *   already open too. Crystals' own blur (Exposé's bar, the volume HUD, the screenshot UI...) is
  *   opaque too.
+ * - OnlyNewDamage (false by default): for debugging, each frame is cleared to black and only what
+ *   changed since the previous one is rendered (see Output::paintGL()).
  */
 class AccessibilitySettings
 {
@@ -31,6 +33,7 @@ public:
     static bool ScrollZoom() noexcept;
     static Modifier ZoomModifier() noexcept;
     static bool ReduceTransparency() noexcept;
+    static bool OnlyNewDamage() noexcept;
 };
 
 #endif // ACCESSIBILITYSETTINGS_H

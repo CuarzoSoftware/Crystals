@@ -1,6 +1,8 @@
 #include <Core/AccessibilitySettings.h>
 #include <Core/Log.h>
 #include <Core/CZEventSource.h>
+#include <Louvre/LCompositor.h>
+#include <Louvre/Seat/LOutput.h>
 #include <Effects/Zoom.h>
 #include <Effects/SurfaceBlurManager.h>
 #include <sys/inotify.h>
@@ -18,6 +20,7 @@ struct Settings
     bool scrollZoom { false };
     AccessibilitySettings::Modifier zoomModifier { AccessibilitySettings::Modifier::Super };
     bool reduceTransparency { false };
+    bool onlyNewDamage { false };
 };
 
 struct State
@@ -69,6 +72,8 @@ static Settings Load() noexcept
             st.scrollZoom = value == "true" || value == "1";
         else if (key == "ReduceTransparency")
             st.reduceTransparency = value == "true" || value == "1";
+        else if (key == "OnlyNewDamage")
+            st.onlyNewDamage = value == "true" || value == "1";
         else if (key == "ZoomModifier")
         {
             if (value == "Alt")
@@ -127,7 +132,12 @@ void AccessibilitySettings::Init() noexcept
             return;
 
         const bool reduceTransparency { s->settings.reduceTransparency };
+        const bool onlyNewDamage { s->settings.onlyNewDamage };
         s->settings = Load();
+
+        if (onlyNewDamage != s->settings.onlyNewDamage)
+            for (LOutput *output : compositor()->outputs())
+                output->repaint();
 
         if (reduceTransparency != s->settings.reduceTransparency)
             SurfaceBlurManager::ApplyAvailability();
@@ -146,6 +156,11 @@ void AccessibilitySettings::Clear() noexcept
 bool AccessibilitySettings::ReduceTransparency() noexcept
 {
     return s && s->settings.reduceTransparency;
+}
+
+bool AccessibilitySettings::OnlyNewDamage() noexcept
+{
+    return s && s->settings.onlyNewDamage;
 }
 
 bool AccessibilitySettings::ScrollZoom() noexcept

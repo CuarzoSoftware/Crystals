@@ -102,6 +102,7 @@ struct State
     SkPoint moveStart {};
     SkIPoint movedFrom {};      // The window's position then (before it was snapped, if it was)
     bool restored { false };    // Dragged away: back to its size
+    bool movedMaximized { false }; // It was maximized then
     LOutput *targetOutput { nullptr };
     SkIRect target {};          // Empty: none
     bool zone[4] {};            // The target's zone: left, right, top, bottom
@@ -469,9 +470,16 @@ static void Restore(ToplevelRole &toplevel, LToplevelMoveSession &session) noexc
         return;
 
     const SkISize was { it->second.size };
-    s->movedFrom = it->second.pos;
+    const bool keepSize { s->movedMaximized || it->second.whole() };
+    const SkIPoint from { it->second.pos };
     Tabs::StayHere(toplevel);
     s->snapped.erase(it);
+
+    // Maximized or filling the area: it's moved at the size it has, like macOS
+    if (keepSize)
+        return;
+
+    s->movedFrom = from;
 
     const SkPoint pointer { cursor()->pos() };
     const SkIPoint pos { toplevel.surface()->pos() };
@@ -1032,6 +1040,7 @@ void Snapping::PointerMoved() noexcept
             {
                 s->moving = toplevel;
                 toplevel->forgetPlaces();
+                s->movedMaximized = toplevel->isMaximized(); // Its drag takes the state away
                 s->moveStart = cursor()->pos();
                 s->movedFrom = toplevel->surface() ? toplevel->surface()->pos() : SkIPoint {};
                 s->restored = false;

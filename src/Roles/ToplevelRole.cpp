@@ -252,6 +252,10 @@ void ToplevelRole::unsetMaximizedRequest()
     }
 
     LToplevelRole::unsetMaximizedRequest();
+
+    // Only it knows the size it has when it isn't maximized
+    if (m_openedMaximized && isMaximized())
+        configureSize(0, 0);
 }
 
 void ToplevelRole::setMinimizedRequest()
@@ -291,6 +295,9 @@ void ToplevelRole::setMaximizedRequest()
         configureState(pendingConfiguration().windowState); // The client expects an answer
         return;
     }
+
+    if (!isMaximized())
+        m_openedMaximized = !surface()->mapped();
 
     LToplevelRole::setMaximizedRequest();
     configureMaximizedSize();

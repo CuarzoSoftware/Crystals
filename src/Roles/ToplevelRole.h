@@ -149,6 +149,7 @@ private:
     void restoredFromFullscreen() noexcept;
     bool m_restoringFromFullscreen { false };
     bool m_minSizeRequested { false };
+    bool m_openedMaximized { false }; // It never had another size: prevRect isn't its choice
     std::unique_ptr<SSD> m_ssd;
 };
 

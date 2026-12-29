@@ -33,8 +33,6 @@
 #include <Core/TrackpadSettings.h>
 #include <Core/MouseSettings.h>
 
-#include <libinput.h>
-
 Seat::Seat(const void *params) noexcept : LSeat(params)
 {
     log = Log.newWithContext("Seat");
@@ -116,10 +114,7 @@ void Seat::configureLibinputDevice(libinput_device *dev) noexcept
 
     // Touchpads as chosen in System Settings (see TrackpadSettings)
     if (TrackpadSettings::Configure(dev))
-    {
-        libinput_device_config_dwt_set_enabled(dev, LIBINPUT_CONFIG_DWT_DISABLED); // Not disabled while typing
         return;
-    }
 
     // The other pointer devices as chosen there too (see MouseSettings)
     MouseSettings::Configure(dev);

@@ -20,6 +20,7 @@ struct Settings
     bool secondaryCorner { false }; // BottomRight (else TwoFingers)
     bool tapToClick { false };
     bool naturalScrolling { true };
+    bool disableWhileTyping { false };
     bool workspaceSwipe { true }, expose { true }, showDesktop { true };
     bool launchpad { true };
 };
@@ -78,6 +79,8 @@ static Settings Load() noexcept
             st.tapToClick = on;
         else if (key == "NaturalScrolling")
             st.naturalScrolling = on;
+        else if (key == "DisableWhileTyping")
+            st.disableWhileTyping = on;
         else if (key == "WorkspaceSwipe")
             st.workspaceSwipe = on;
         else if (key == "Expose")
@@ -117,6 +120,10 @@ bool TrackpadSettings::Configure(libinput_device *dev) noexcept
 
     if (libinput_device_config_scroll_has_natural_scroll(dev))
         libinput_device_config_scroll_set_natural_scroll_enabled(dev, st.naturalScrolling);
+
+    // Ignored while typing, and for a moment after it
+    if (libinput_device_config_dwt_is_available(dev))
+        libinput_device_config_dwt_set_enabled(dev, st.disableWhileTyping ? LIBINPUT_CONFIG_DWT_ENABLED : LIBINPUT_CONFIG_DWT_DISABLED);
 
     return true;
 }

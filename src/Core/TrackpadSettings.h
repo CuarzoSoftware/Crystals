@@ -15,12 +15,13 @@ struct libinput_device;
  * - SecondaryClick: `TwoFingers` (click or tap with two fingers, the default) or `BottomRight`
  *   (click in the bottom right corner).
  * - TapToClick (false by default) and NaturalScrolling (true by default).
+ * - DisableWhileTyping (false by default): the touchpad is ignored while the keyboard is in use.
  * - WorkspaceSwipe, Expose and ShowDesktop (true by default): the three finger swipes (sideways,
  *   up and down, see Pointer). Those turned off go to the clients instead.
  * - Launchpad (true by default): the four finger pinch that shows Launchpad (spreading them hides
  *   it, see Pointer). Turned off, it goes to the clients instead.
  *
- * The first four are libinput settings, applied to the touchpads (DRM backend only).
+ * The first five are libinput settings, applied to the touchpads (DRM backend only).
  */
 class TrackpadSettings
 {

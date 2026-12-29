@@ -114,6 +114,7 @@ private:
     SkIRect m_lastRect {}; // See resizeGL()
     SkIRect m_lastViewport {}; // The part rendered on the previous frame (see paintGL(), Zoom)
     CZTransform m_lastTransform { CZTransform::Normal }; // See paintGL()
+    bool m_lastOversampling { false }; // Whether the previous frame was oversampled (see paintGL())
     bool m_onlyNewDamage { false }; // The previous frame was cleared (see AccessibilitySettings::OnlyNewDamage())
 };
 

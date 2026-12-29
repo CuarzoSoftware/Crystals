@@ -143,6 +143,15 @@ void Output::paintGL()
         m_lastTransform = transform();
         target->age = 0;
     }
+
+    // Oversampling toggled (see DisplaySettings): what the screen images already have was rendered the
+    // other way (scaled down or not), the whole screen is repainted
+    if (const bool oversampling { usingFractionalScale() && oversamplingEnabled() }; oversampling != m_lastOversampling)
+    {
+        m_lastOversampling = oversampling;
+        target->age = 0;
+    }
+
     target->setBakedNodesScale(scale());
     target->outDamage = &damage;
 

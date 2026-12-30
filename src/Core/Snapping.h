@@ -20,8 +20,7 @@
  * Only outer edges snap (an edge shared with another output is crossed as before), and the
  * available area is used, so the menu bar and the dock are never covered. While moving, a preview
  * of where the window would land fades in under it. Letting go there snaps it; a snapped window
- * dragged away gets back the size it had before, under the pointer at the same spot of its title bar.
- * Unless it was maximized or filled the whole area: then it keeps the size it has.
+ * dragged away keeps the size it has.
  *
  * The snapped windows of a desktop share a grid, like the cells of a spreadsheet: a line between left
  * and right, and one between top and bottom, in the middle at first. Resizing one by an edge on a line

@@ -100,9 +100,8 @@ struct State
     // A move in progress
     CZWeak<ToplevelRole> moving;
     SkPoint moveStart {};
-    SkIPoint movedFrom {};      // The window's position then (before it was snapped, if it was)
-    bool restored { false };    // Dragged away: back to its size
-    bool movedMaximized { false }; // It was maximized then
+    SkIPoint movedFrom {};      // The window's position then
+    bool draggedOut { false };  // It was snapped: dragged away from its place
     LOutput *targetOutput { nullptr };
     SkIRect target {};          // Empty: none
     bool zone[4] {};            // The target's zone: left, right, top, bottom
@@ -460,41 +459,16 @@ static void FindTarget(ToplevelRole &toplevel) noexcept
 
 /* --------------------------------- Moves --------------------------------- */
 
-// A snapped window dragged away: back to its size, under the pointer at the same spot of its title bar.
-static void Restore(ToplevelRole &toplevel, LToplevelMoveSession &session) noexcept
+// A snapped window dragged away: it's moved at the size it has, not the one it had before.
+static void DragOut(ToplevelRole &toplevel) noexcept
 {
-    s->restored = true;
-    const auto it { s->snapped.find(&toplevel) };
+    s->draggedOut = true;
 
-    if (it == s->snapped.end() || !toplevel.surface())
+    if (!toplevel.surface())
         return;
 
-    const SkISize was { it->second.size };
-    const bool keepSize { s->movedMaximized || it->second.whole() };
-    const SkIPoint from { it->second.pos };
     Tabs::StayHere(toplevel);
-    s->snapped.erase(it);
-
-    // Maximized or filling the area: it's moved at the size it has, like macOS
-    if (keepSize)
-        return;
-
-    s->movedFrom = from;
-
-    const SkPoint pointer { cursor()->pos() };
-    const SkIPoint pos { toplevel.surface()->pos() };
-    const Int32 width { std::max(1, toplevel.windowGeometry().width()) };
-    const Float32 at { std::clamp((pointer.x() - pos.x()) / Float32(width), 0.f, 1.f) };
-    const SkIPoint to { Int32(std::lround(pointer.x() - at * was.width())), pos.y() };
-
-    // The move goes on from the new place
-    const auto event { session.triggeringEvent().copy() };
-    const LMargins constraints { session.constraints() };
-    session.stop();
-    toplevel.surface()->setPos(to);
-    toplevel.configureSize(was.width(), was.height());
-    session.start(*event, SkIPoint(Int32(pointer.x()), Int32(pointer.y())));
-    session.setConstraints(constraints);
+    s->snapped.erase(&toplevel);
 }
 
 // In its place: the zone's part of the area, less the bar of its group if it has one.
@@ -1040,10 +1014,9 @@ void Snapping::PointerMoved() noexcept
             {
                 s->moving = toplevel;
                 toplevel->forgetPlaces();
-                s->movedMaximized = toplevel->isMaximized(); // Its drag takes the state away
                 s->moveStart = cursor()->pos();
                 s->movedFrom = toplevel->surface() ? toplevel->surface()->pos() : SkIPoint {};
-                s->restored = false;
+                s->draggedOut = false;
             }
 
     ToplevelRole *toplevel { s->moving.get() };
@@ -1061,12 +1034,12 @@ void Snapping::PointerMoved() noexcept
         return;
     }
 
-    if (!s->restored && s->snapped.count(toplevel))
+    if (!s->draggedOut && s->snapped.count(toplevel))
     {
         const SkPoint d { cursor()->pos() - s->moveStart };
 
         if (std::abs(d.x()) >= DragAway || std::abs(d.y()) >= DragAway)
-            Restore(*toplevel, toplevel->moveSession());
+            DragOut(*toplevel);
     }
 
     FindTarget(*toplevel);

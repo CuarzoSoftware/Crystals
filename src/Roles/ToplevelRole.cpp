@@ -357,8 +357,36 @@ void ToplevelRole::activateRequest()
     ShowDesktop::WindowActivated(this);
 
     // Exposé closes onto it, like when it's clicked there (it activates and raises it)
-    if (!Expose::LeaveFor(*this))
-        LToplevelRole::activateRequest();
+    if (Expose::LeaveFor(*this))
+        return;
+
+    LToplevelRole::activateRequest();
+
+    if (!surface()->mapped())
+        return;
+
+    /* Shown right away, not once the app answers that it's activated (see stateChanged()): it may take
+     * its time (e.g. it's asleep while it isn't seen), or not notice any change if it never got to know
+     * it wasn't active anymore. */
+    setMinimized(false);
+    Tabs::Select(*this); // A hidden tab: its group shows it
+    surface()->raise();
+    Workspaces::Reveal(*this);
+
+    // Active already, for all it knows: nothing else will change
+    if (seat()->activeToplevel() == this)
+    {
+        if (GetCompositor()->deskActive())
+        {
+            GetCompositor()->deactivateDesk();
+            GetCompositor()->updateActiveHeavenClient();
+        }
+
+        ShellBus::HideLaunchpad();
+
+        if (!seat()->keyboard()->grab() && !surface()->hasKeyboardFocus() && !SessionLockManager::IsLocked())
+            seat()->keyboard()->setFocus(surface());
+    }
 }
 
 void ToplevelRole::keepReachable(LOutput *output) noexcept

@@ -25,7 +25,8 @@ class ToplevelRole;
  *
  * Not for what the user asks for: clicking an app in the dock (activating its window, or launching
  * it: Shelf tells, see UserLaunched()), Exposé, new windows of the app being used (e.g. a new
- * browser window opened from a fullscreen one), dialogs (child windows go with their parent).
+ * browser window opened from a fullscreen one), the top bar's windows (e.g. Force Quit), dialogs
+ * (child windows go with their parent).
  *
  * The dock is told through the session bus (see ShellBus): Shelf bounces that app's icon until one
  * of its windows is activated, without showing the dock.

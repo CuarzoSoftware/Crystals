@@ -3,6 +3,7 @@
 #include <Core/Types.h>
 #include <Louvre/Roles/LToplevelRole.h>
 #include <Louvre/Roles/LSurface.h>
+#include <CZ/Core/CZTime.h>
 #include <cctype>
 #include <filesystem>
 #include <system_error>
@@ -39,6 +40,23 @@ pid_t Client::appPid() noexcept
     pid_t pid { 0 };
     credentials(&pid);
     return IsXWaylandSatellite(pid) ? 0 : pid;
+}
+
+bool Client::checkResponding() noexcept
+{
+    if (m_pinged)
+        return CZTime::Ms() - m_pingMs < PingTimeoutMs;
+
+    m_pingSerial = CZTime::NextSerial();
+    m_pingMs = CZTime::Ms();
+    m_pinged = ping(m_pingSerial); // false: it has no windows, it can't be asked
+    return true;
+}
+
+void Client::pong(UInt32 serial)
+{
+    if (serial == m_pingSerial)
+        m_pinged = false;
 }
 
 Client::~Client()

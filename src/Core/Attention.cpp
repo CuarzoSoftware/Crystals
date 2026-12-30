@@ -98,6 +98,10 @@ bool Attention::WouldLeave(const ToplevelRole &toplevel) noexcept
     if (!surface || surface->parent() || Expose::Active())
         return false;
 
+    // The top bar's (e.g. Force Quit): the user asked for it, with its menus or a shortcut
+    if (Crystals::IsTopbarClient(surface->client()))
+        return false;
+
     // The app being used opened it (e.g. a new window of a fullscreen browser): the user asked for it
     if (LToplevelRole *active { seat()->activeToplevel() }; active && active != &toplevel &&
         active->surface() && active->surface()->client() == surface->client())
@@ -129,19 +133,6 @@ void Attention::Request(ToplevelRole &toplevel) noexcept
     ShellBus::EmitAppAttention(toplevel.appId());
 }
 
-// Whether @p client is part of the shell: the top bar, the dock, Launchpad or Desk.
-static bool IsShellClient(const LClient *client) noexcept
-{
-    if (!client)
-        return false;
-
-    for (LSurface *s : compositor()->surfaces())
-        if (s->client() == client && (Crystals::IsShell(s) || Crystals::IsLaunchpad(s) || Crystals::IsDesk(s)))
-            return true;
-
-    return false;
-}
-
 void ActivationTokenManager::createTokenRequest()
 {
     // Louvre's checks: a user event of the client asking. Destroyed if refused
@@ -151,7 +142,7 @@ void ActivationTokenManager::createTokenRequest()
     std::erase_if(m_shellTokens, [this](const std::string &key){ return !tokens().contains(key); });
 
     // Known now: the shell's surface may be gone when it's used (e.g. Launchpad's)
-    if (token() && IsShellClient(token()->creator()))
+    if (token() && Crystals::IsShellClient(token()->creator()))
         m_shellTokens.insert(token()->token());
 }
 

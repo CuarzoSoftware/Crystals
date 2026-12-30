@@ -19,9 +19,12 @@
 #include <unistd.h>
 #include <Core/CZBus.h>
 #include <systemd/sd-bus.h>
+#include <map>
 #include <memory>
 #include <unordered_map>
 #include <cstring>
+
+static constexpr const char *DeskAppId { "org.cuarzo.Desk" }; // Its windows'
 
 static std::shared_ptr<CZBus> s_bus; // Kept: the connection closes with its last reference
 static sd_bus_slot *s_launchedMatch {};
@@ -97,6 +100,56 @@ static int AppProcessMethod(sd_bus_message *m, void *, sd_bus_error *error)
     return sd_bus_reply_method_return(m, "u", pid);
 }
 
+static int AppsMethod(sd_bus_message *m, void *, sd_bus_error *error)
+{
+    if (!SentByUser(m))
+        return sd_bus_error_set(error, SD_BUS_ERROR_ACCESS_DENIED, "Not the session's user");
+
+    std::map<std::pair<std::string, UInt32>, Client*> apps;
+
+    if (Client *desk { GetCompositor()->deskClient() })
+        if (const pid_t pid { desk->appPid() }; pid > 0)
+            apps[{ DeskAppId, UInt32(pid) }] = desk;
+
+    for (LSurface *s : GetCompositor()->surfaces())
+    {
+        // Nor dialogs shown for an app by another process (e.g. the portal's file chooser)
+        if (!s->toplevel() || !s->mapped() || (s->parent() && s->parent()->client() != s->client()) ||
+            GetCompositor()->appClient(s->toplevel()) != s->client() || Crystals::IsShellClient(s->client()))
+            continue;
+
+        auto *client { static_cast<Client*>(s->client()) };
+
+        if (const pid_t pid { client->appPid() }; pid > 0)
+            apps[{ s->toplevel()->appId(), UInt32(pid) }] = client;
+    }
+
+    sd_bus_message *reply { nullptr };
+    int r { sd_bus_message_new_method_return(m, &reply) };
+
+    if (r >= 0) r = sd_bus_message_open_container(reply, 'a', "(sub)");
+
+    for (const auto &[app, client] : apps)
+    {
+        const int responding { client->checkResponding() };
+
+        if (r >= 0) r = sd_bus_message_open_container(reply, 'r', "sub");
+
+        // Refused if it isn't valid UTF-8 (a client may set anything)
+        if (r >= 0 && (r = sd_bus_message_append_basic(reply, 's', app.first.c_str())) == -EINVAL)
+            r = sd_bus_message_append_basic(reply, 's', "");
+
+        if (r >= 0) r = sd_bus_message_append(reply, "ub", app.second, responding);
+        if (r >= 0) r = sd_bus_message_close_container(reply);
+    }
+
+    if (r >= 0) r = sd_bus_message_close_container(reply);
+    if (r >= 0) r = sd_bus_send(nullptr, reply, nullptr);
+
+    sd_bus_message_unref(reply);
+    return r < 0 ? r : 1;
+}
+
 static int PlayInterfaceSoundMethod(sd_bus_message *m, void *, sd_bus_error *error)
 {
     const char *name {};
@@ -161,6 +214,7 @@ static const sd_bus_vtable CrystalsVTable[]
     SD_BUS_VTABLE_START(0),
     SD_BUS_METHOD("OpenFromIcon", "siiii", "", OpenFromIconMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("AppProcess", "s", "u", AppProcessMethod, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("Apps", "", "a(sub)", AppsMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("PlayInterfaceSound", "s", "", PlayInterfaceSoundMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("RestoreTabGroup", "ui", "", RestoreTabGroupMethod, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("CloseTabGroup", "u", "", CloseTabGroupMethod, SD_BUS_VTABLE_UNPRIVILEGED),
@@ -357,6 +411,26 @@ void ShellBus::Launchpad(LaunchpadAction action) noexcept
 
     if (r < 0)
         start();
+    else
+        sd_bus_flush(s_bus->bus());
+}
+
+void ShellBus::ShowForceQuit() noexcept
+{
+    if (!s_bus)
+        return;
+
+    sd_bus_message *call {};
+    int r { sd_bus_message_new_method_call(s_bus->bus(), &call, "org.cuarzo.Firmament", "/org/cuarzo/Firmament", "org.cuarzo.Firmament", "ShowForceQuit") };
+
+    if (r >= 0) r = sd_bus_message_set_auto_start(call, false);
+    if (r >= 0) r = sd_bus_message_set_expect_reply(call, false);
+    if (r >= 0) r = sd_bus_send(s_bus->bus(), call, nullptr);
+
+    sd_bus_message_unref(call);
+
+    if (r < 0)
+        Log(CZWarning, CZLN, "Can't show the Force Quit window: {}", strerror(-r));
     else
         sd_bus_flush(s_bus->bus());
 }

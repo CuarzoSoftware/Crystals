@@ -213,6 +213,30 @@ bool Crystals::IsLaunchpad(LSurface *surface) noexcept
     return surface->layerRole() && surface->layerRole()->scope() == LaunchpadScope;
 }
 
+bool Crystals::IsShellClient(const LClient *client) noexcept
+{
+    if (!client)
+        return false;
+
+    for (LSurface *s : compositor()->surfaces())
+        if (s->client() == client && (IsShell(s) || IsLaunchpad(s) || IsDesk(s)))
+            return true;
+
+    return false;
+}
+
+bool Crystals::IsTopbarClient(const LClient *client) noexcept
+{
+    if (!client)
+        return false;
+
+    for (LSurface *s : compositor()->surfaces())
+        if (s->client() == client && s->layerRole() && TopbarAutoHide::IsTopbar(*s->layerRole()))
+            return true;
+
+    return false;
+}
+
 bool Crystals::IsNotifications(LSurface *surface) noexcept
 {
     if (!surface)
@@ -343,7 +367,8 @@ void Crystals::updateActiveHeavenClient() noexcept
         auto *own { static_cast<Client*>(toplevel->client()) };
         const std::string owner { toplevel->appId().empty() ? std::string {} : ShellBus::NameOwner(toplevel->appId()) };
 
-        if (owner.empty() || owner == own->dbusId)
+        // The top bar's own (e.g. Force Quit): it tells them by its pid
+        if (owner.empty() || owner == own->dbusId || IsTopbarClient(own))
             own->setActiveHeavenClient(toplevel);
         else
         {

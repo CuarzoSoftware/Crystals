@@ -20,6 +20,23 @@ public:
     /// The app's process, or 0 if unknown or shared by several apps (X11 apps through
     /// xwayland-satellite all have the satellite's).
     pid_t appPid() noexcept;
+
+    /// How long it may take to answer a ping before it's considered hung.
+    static constexpr CZ::UInt32 PingTimeoutMs { 3000 };
+
+    /**
+     * @brief Whether it answers (xdg_wm_base's ping): false if it hasn't answered one for PingTimeoutMs.
+     *
+     * Each call sends the next ping, so ask now and then (e.g. every second): a hung client is only
+     * known to be so some time after the first call.
+     */
+    bool checkResponding() noexcept;
+
+    void pong(CZ::UInt32 serial) override;
+
+private:
+    bool m_pinged { false }; // Not answered yet
+    CZ::UInt32 m_pingSerial { 0 }, m_pingMs { 0 };
 };
 
 #endif // CLIENT_H

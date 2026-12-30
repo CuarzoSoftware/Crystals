@@ -69,6 +69,29 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
     if (Expose::KeyEvent(e) || Workspaces::KeyEvent(e) || ShowDesktop::KeyEvent(e))
         return;
 
+    // Alt+Super+Esc: Firmament's Force Quit window. Never sent to clients (nor its release)
+    if (e.code == KEY_ESC)
+    {
+        static bool taken { false };
+
+        if (e.isPressed && !e.isRepeat &&
+            (isKeyCodePressed(KEY_LEFTALT) || isKeyCodePressed(KEY_RIGHTALT)) &&
+            (isKeyCodePressed(KEY_LEFTMETA) || isKeyCodePressed(KEY_RIGHTMETA)) &&
+            !isKeyCodePressed(KEY_LEFTCTRL) && !isKeyCodePressed(KEY_RIGHTCTRL) &&
+            !isKeyCodePressed(KEY_LEFTSHIFT) && !isKeyCodePressed(KEY_RIGHTSHIFT))
+        {
+            taken = true;
+            ShellBus::ShowForceQuit();
+            return;
+        }
+
+        if (taken)
+        {
+            taken = e.isPressed;
+            return;
+        }
+    }
+
     // F4 alone: Launchpad (with a modifier it's the clients', e.g. Alt+F4). Never sent to clients
     if (e.code == KEY_F4)
     {

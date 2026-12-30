@@ -20,6 +20,10 @@ struct sd_bus;
  * - AppProcess(s app id) → u pid: the process of a window with that (xdg_toplevel) app id, 0 if
  *   there's none or it's unknown (X11 apps, all behind xwayland-satellite). Shelf makes a desktop
  *   entry from its command line for apps without one (see Shelf's pinning).
+ * - Apps() → a(sub): the apps with windows, for Firmament's Force Quit window: the app id, process and
+ *   whether it responds (see Client::checkResponding(), known by asking every second or so) of each
+ *   one. An app may be there several times: once per process and app id of its windows. Desk is
+ *   always there, the rest of the shell and those whose process is unknown (X11 apps) never.
  * - PlayInterfaceSound(s name): plays the sound theme sound @p name (letters, digits and dashes,
  *   e.g. "mail-sent", Cuarzo's theme first, see SoundSettings::SoundPath()) through the alert
  *   output, if the user didn't turn interface sounds off. Each name at most a few times a second.
@@ -56,6 +60,9 @@ struct sd_bus;
  *
  * And it's shown and hidden through its Toggle, Show and Hide methods (see Launchpad()): F4 and
  * the four finger pinch (see Keyboard and Pointer).
+ *
+ * Firmament (the top bar) has a ShowForceQuit() method on /org/cuarzo/Firmament (interface
+ * org.cuarzo.Firmament): ⌥⌘Esc (see ShowForceQuit() and Keyboard).
  */
 class ShellBus
 {
@@ -97,6 +104,9 @@ public:
     /// Hides Launchpad if it's shown: an app was opened from elsewhere (the dock, Desk), or a
     /// window showed up or was activated.
     static void HideLaunchpad() noexcept;
+
+    /// Shows Firmament's Force Quit window.
+    static void ShowForceQuit() noexcept;
 };
 
 #endif // SHELLBUS_H

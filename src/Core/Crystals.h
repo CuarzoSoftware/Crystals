@@ -37,6 +37,12 @@ public:
     /// Layer surface scope of Launchpad: above the top bars, below the docks (see Scene).
     static constexpr const char *LaunchpadScope { "cz-launchpad" };
 
+    /// Whether @p client is part of the desktop shell: the top bar, the dock, Launchpad or Desk.
+    static bool IsShellClient(const LClient *client) noexcept;
+
+    /// Whether @p client is the top bar (Firmament).
+    static bool IsTopbarClient(const LClient *client) noexcept;
+
     /// Whether @p surface is (part of) Launchpad.
     static bool IsLaunchpad(LSurface *surface) noexcept;
 

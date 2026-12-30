@@ -49,6 +49,7 @@ Crystals also supports screen sharing ([xdg-desktop-portal-cz](https://github.co
 | Super+D | Show/hide the desktop |
 | Alt+Tab | The window switcher: hold Alt, Tab or Right for the next window, Shift+Tab or Left for the one before, release Alt to switch, Escape to cancel |
 | F4 | Show/hide Launchpad (also a four-finger pinch; spreading the fingers hides it) |
+| Alt+Super+Esc | Force Quit Applications (also in the system menu) |
 | Super+Space | Next keyboard layout (with several) |
 | Print Screen, Super+Shift+3 | Screenshot to the desktop |
 | Super+Shift+4 | Screenshot of a portion (Space: of a window) |

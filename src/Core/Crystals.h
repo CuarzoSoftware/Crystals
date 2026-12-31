@@ -143,6 +143,7 @@ private:
     void initialized() noexcept override;
     void uninitialized() noexcept override;
     LFactoryObject *createObjectRequest(LFactoryObject::Type objectType, const void *params) override;
+    bool globalsFilter(LClient *client, LGlobal *global) override;
 };
 
 #endif // COMPOSITOR_H

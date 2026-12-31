@@ -1,3 +1,5 @@
+#include <Louvre/Seat/LTextInput.h>
+#include <Louvre/Roles/LInputPopupRole.h>
 #include <Core/AccessibilitySettings.h>
 #include <Core/SleepLock.h>
 #include <Roles/ToplevelRole.h>
@@ -445,6 +447,11 @@ void Output::syncVSync() noexcept
 
 void Output::syncSurfaceViews() noexcept
 {
+    // Their window may have moved
+    if (seat()->textInput())
+        for (LInputPopupRole *popup : seat()->textInput()->popups())
+            popup->update();
+
     const Workspaces::FindCache findCache; // Nothing changes meanwhile
 
     for (Surface *surface : GetSurfaces())

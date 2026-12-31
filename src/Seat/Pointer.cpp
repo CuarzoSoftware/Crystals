@@ -7,6 +7,7 @@
 #include <Core/Events/CZPointerMoveEvent.h>
 #include <Core/CZCore.h>
 #include <AK/AKApp.h>
+#include <Seat/TextInput.h>
 #include <Seat/SystemSwipe.h>
 #include <Seat/Pointer.h>
 #include <Seat/Tablet.h>
@@ -438,6 +439,10 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
     if (!seat()->dnd()->dragging() && !draggingSurface() && FloatingThumbnail::PointerButton(e, cursor()->pos()))
         return;
 
+    // Also for what doesn't reach a surface: title bars, tabs, Exposé...
+    if (e.pressed)
+        TextInput::Clicked(focus());
+
     // The window switcher's strip: an icon chooses that window, a click outside closes it
     if (WindowSwitcher::PointerButton(e))
         return;
@@ -485,6 +490,9 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
 
 void Pointer::surfaceClicked(LSurface *surface, UInt32 button, bool pressed) noexcept
 {
+    if (pressed)
+        TextInput::Clicked(surface);
+
     // Clicking the desktop deactivates the active toplevel, so the desktop's menus show (like
     // clicking the desktop on macOS makes Finder the active app).
     // Clicking a panel that takes no keyboard input (the top bar, the dock): the active window keeps
@@ -503,7 +511,7 @@ void Pointer::surfaceClicked(LSurface *surface, UInt32 button, bool pressed) noe
         // back, once closed, to the window that had it before, not to the surface clicked: e.g. the
         // desktop's New Folder or Rename couldn't be typed into until clicked again.
         if (button != BTN_LEFT && !seat()->keyboard()->grab() && seat()->keyboard()->focus() != focused &&
-            !focused->popup() && !focused->isSubchildOf(LSurface::Popup) &&
+            !focused->isInPopup() &&
             !(clicked->layerRole() && clicked->layerRole()->keyboardInteractivity() == LLayerRole::NoInteractivity))
         {
             seat()->keyboard()->setFocus(focused);

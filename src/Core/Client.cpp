@@ -1,3 +1,4 @@
+#include <fstream>
 #include <Core/Client.h>
 #include <Core/Crystals.h>
 #include <Core/Types.h>
@@ -98,4 +99,33 @@ void Client::setActiveHeavenClient(LToplevelRole *toplevel, const std::string &a
         dbusMenu = { surface->appMenu().serviceName, surface->appMenu().objectPath };
 
     heaven->setActiveClient(dbusId, pid, uid, gid, appId, appName, dbusMenu);
+}
+
+bool Client::mayTypeInOthers() noexcept
+{
+    if (m_mayTypeInOthers)
+        return *m_mayTypeInOthers;
+
+    pid_t pid { 0 };
+    credentials(&pid);
+    const std::string proc { "/proc/" + std::to_string(pid) };
+    bool allowed { true };
+
+    if (std::ifstream info { proc + "/root/.flatpak-info" }; info)
+    {
+        allowed = false;
+
+        for (std::string line; std::getline(info, line);)
+            if (line == "name=org.fcitx.Fcitx5")
+                allowed = true;
+    }
+    else if (std::ifstream cgroup { proc + "/cgroup" }; cgroup)
+    {
+        for (std::string line; std::getline(cgroup, line);)
+            if (line.find("/snap.") != std::string::npos)
+                allowed = false;
+    }
+
+    m_mayTypeInOthers = allowed;
+    return allowed;
 }

@@ -6,6 +6,7 @@
 #include <Core/Tabs.h>
 #include <Roles/ToplevelRole.h>
 #include <Seat/Keyboard.h>
+#include <Seat/TextInput.h>
 #include <Core/Volume.h>
 #include <Scene/Scene.h>
 #include <Louvre/Roles/LSurface.h>
@@ -67,6 +68,10 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
     // Ctrl+Super+Up/Down (Exposé), Escape while it's shown, Ctrl+Super+Left/Right (workspaces),
     // Super+D (Show Desktop): never sent to clients
     if (Expose::KeyEvent(e) || Workspaces::KeyEvent(e) || ShowDesktop::KeyEvent(e))
+        return;
+
+    // Ctrl+Super+Space: the emojis, for the text field being edited. Never sent to clients
+    if (TextInput::KeyEvent(e))
         return;
 
     // Alt+Super+Esc: Firmament's Force Quit window. Never sent to clients (nor its release)

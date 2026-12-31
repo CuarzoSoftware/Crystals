@@ -51,6 +51,7 @@ Crystals also supports screen sharing ([xdg-desktop-portal-cz](https://github.co
 | F4 | Show/hide Launchpad (also a four-finger pinch; spreading the fingers hides it) |
 | Alt+Super+Esc | Force Quit Applications (also in the system menu) |
 | Super+Space | Next keyboard layout (with several) |
+| Ctrl+Super+Space | The emoji picker, in text fields ([TextInput](https://github.com/CuarzoSoftware/TextInput)) |
 | Print Screen, Super+Shift+3 | Screenshot to the desktop |
 | Super+Shift+4 | Screenshot of a portion (Space: of a window) |
 | Super+Shift+5 | The screenshot and screen recording toolbar |

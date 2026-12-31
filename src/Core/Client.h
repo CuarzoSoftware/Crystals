@@ -34,7 +34,11 @@ public:
 
     void pong(CZ::UInt32 serial) override;
 
+    /// Whether it can be the input method or a virtual keyboard: false for Flatpak and Snap apps, except Fcitx.
+    bool mayTypeInOthers() noexcept;
+
 private:
+    std::optional<bool> m_mayTypeInOthers; // Once known
     bool m_pinged { false }; // Not answered yet
     CZ::UInt32 m_pingSerial { 0 }, m_pingMs { 0 };
 };

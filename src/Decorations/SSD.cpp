@@ -602,7 +602,7 @@ SSD::Hit SSD::HitAt(const SkPoint &pos) noexcept
     Hit hit;
 
     // Popups are above everything (see Scene)
-    if (surface && (surface->popup() || surface->isSubchildOf(LSurface::Role::Popup)))
+    if (surface && surface->isInPopup())
         return {};
 
     for (auto L = compositor()->layers().rbegin(); L != compositor()->layers().rend(); L++)

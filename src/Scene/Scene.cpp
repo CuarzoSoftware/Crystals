@@ -126,6 +126,9 @@ AKContainer &Scene::containerFor(LSurface &surface) noexcept
     if (surface.dndIcon())
         return top;
 
+    if (surface.inputPopup())
+        return popups;
+
     if (Crystals::IsDesk(&surface))
         return desktop;
 

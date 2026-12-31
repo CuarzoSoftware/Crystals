@@ -1230,7 +1230,7 @@ void Tabs::SettingsChanged() noexcept
 static bool OverPopup(SkIPoint p) noexcept
 {
     const LSurface *surface { seat()->surfaceAt(p) };
-    return surface && (surface->popup() || surface->isSubchildOf(LSurface::Popup));
+    return surface && surface->isInPopup();
 }
 
 // The part of @p g's bar at a point of it.

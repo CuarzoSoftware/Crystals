@@ -4,7 +4,8 @@
 #include <filesystem>
 
 /**
- * @brief Starts the desktop shell: the top bar, the dock, the desktop, notifications and Launchpad.
+ * @brief Starts the desktop shell: the top bar, the dock, the desktop, notifications, text input
+ *        (emojis and input methods) and Launchpad.
  *
  * In a Cuarzo session (started by cuarzo-session, which sets CUARZO_SESSION_SERVICES) each one is a
  * systemd user service (cz-firmament.service, cz-shelf.service...): they're started again if they

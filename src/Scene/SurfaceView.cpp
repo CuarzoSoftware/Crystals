@@ -1,3 +1,5 @@
+#include <Louvre/Seat/LTextInput.h>
+#include <Louvre/Seat/LSeat.h>
 #include <Scene/SurfaceView.h>
 #include <Core/Crystals.h>
 #include <Scene/Scene.h>
@@ -357,6 +359,11 @@ void SurfaceView::syncVisibility() noexcept
     if (visible && surface.popup())
         if (const auto *root { static_cast<const Surface*>(surface.topmostParent()) })
             visible = root->view.shown();
+
+    // The input method's, while the window with the text is
+    if (visible && surface.inputPopup())
+        if (LSurface *text { seat()->textInput()->surface() })
+            visible = static_cast<const Surface*>(text->parent() ? text->topmostParent() : text)->view.shown();
 
     setVisible(visible);
 }

@@ -134,6 +134,7 @@ void ShellServices::Start() noexcept
         { "cz-shelf", "cz-shelf" },
         { "cz-desk", "cz-desk" },
         { "cz-gazette", "cz-gazette" }, // Notifications (optional, see the Cuarzo Framework's with_gazette)
+        { "cz-text-input", "cz-text-input" }, // The emoji picker, and runs the input method (optional, with_text_input)
         { "cz-launchpad", "cz-launchpad --background" }, // Hidden until F4, the four finger pinch or its dock tile (optional, with_launchpad)
     };
 

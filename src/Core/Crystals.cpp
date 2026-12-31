@@ -22,6 +22,8 @@
 #include <Roles/SubsurfaceRole.h>
 #include <Roles/ToplevelRole.h>
 #include <Roles/PopupRole.h>
+#include <Roles/InputPopupRole.h>
+#include <Seat/TextInput.h>
 #include <Roles/LayerRole.h>
 #include <Decorations/SSDTheme.h>
 #include <Decorations/SSD.h>
@@ -296,15 +298,16 @@ void Crystals::restack() noexcept
     };
 
     // The shell above the rest of the overlay layer (as in Scene: top bars, Launchpad, docks,
-    // notifications), the rest of the background layer above the desktop
+    // notifications, the input method's popups), the rest of the background layer above the desktop
     const auto isDock = [](LSurface *s){
         return IsShell(s) && !(s->layerRole() && TopbarAutoHide::IsTopbar(*s->layerRole()));
     };
 
-    raiseAll(LLayerOverlay, [](LSurface *s){ return IsShell(s) || IsLaunchpad(s) || IsNotifications(s); });
-    raiseAll(LLayerOverlay, [&](LSurface *s){ return IsLaunchpad(s) || isDock(s) || IsNotifications(s); });
-    raiseAll(LLayerOverlay, [&](LSurface *s){ return isDock(s) || IsNotifications(s); });
-    raiseAll(LLayerOverlay, [](LSurface *s){ return IsNotifications(s); });
+    raiseAll(LLayerOverlay, [](LSurface *s){ return IsShell(s) || IsLaunchpad(s) || IsNotifications(s) || s->inputPopup(); });
+    raiseAll(LLayerOverlay, [&](LSurface *s){ return IsLaunchpad(s) || isDock(s) || IsNotifications(s) || s->inputPopup(); });
+    raiseAll(LLayerOverlay, [&](LSurface *s){ return isDock(s) || IsNotifications(s) || s->inputPopup(); });
+    raiseAll(LLayerOverlay, [](LSurface *s){ return IsNotifications(s) || s->inputPopup(); });
+    raiseAll(LLayerOverlay, [](LSurface *s){ return s->inputPopup() != nullptr; });
     raiseAll(LLayerBackground, [](LSurface *s){ return !IsDesk(s); });
 
     m_restacking = false;
@@ -501,6 +504,15 @@ void Crystals::uninitialized() noexcept
     MainQueue::Clear();
 }
 
+bool Crystals::globalsFilter(LClient *client, LGlobal *global)
+{
+    // They let a client read what's typed in the others, or type in them: not for sandboxed apps
+    if (global == wellKnownGlobals.InputMethodManager || global == wellKnownGlobals.VirtualKeyboardManager)
+        return static_cast<Client*>(client)->mayTypeInOthers();
+
+    return true;
+}
+
 LFactoryObject *Crystals::createObjectRequest(LFactoryObject::Type objectType, const void *params)
 {
     switch (objectType)
@@ -515,6 +527,8 @@ LFactoryObject *Crystals::createObjectRequest(LFactoryObject::Type objectType, c
         return new ToplevelRole(params);
     case LFactoryObject::Type::LPopupRole:
         return new PopupRole(params);
+    case LFactoryObject::Type::LInputPopupRole:
+        return new InputPopupRole(params);
     case LFactoryObject::Type::LLayerRole:
         return new LayerRole(params);
     case LFactoryObject::Type::LOutput:
@@ -531,6 +545,8 @@ LFactoryObject *Crystals::createObjectRequest(LFactoryObject::Type objectType, c
         return new ActivationTokenManager(params);
     case LFactoryObject::Type::LKeyboard:
         return new Keyboard(params);
+    case LFactoryObject::Type::LTextInput:
+        return new TextInput(params);
     case LFactoryObject::Type::LBackgroundBlur:
         return new SurfaceBlurManager(params);
     case LFactoryObject::Type::LClient:

@@ -2,14 +2,13 @@
 #define TABLETSETTINGS_H
 
 #include <Core/Types.h>
-#include <string>
-#include <vector>
+#include <CZ/Settings/CZConfigTablet.h>
 
 /**
  * @brief The graphics tablet settings chosen in System Settings (Tablet), applied as soon as they change.
  *
  * Read from `$XDG_CONFIG_HOME/cz-crystals/tablet.conf` (`~/.config/cz-crystals/tablet.conf` by
- * default), written by System Settings (see its TabletSettings, keep both in sync), and watched. The
+ * default), written by System Settings (see its TabletSettings; both use CZConfigTablet), and watched. The
  * same for all tablets:
  *
  * - Display: the name of the output tablets cover (e.g. DP-1), used the next time the pen comes near.
@@ -32,12 +31,7 @@ class TabletSettings
 {
 public:
     /// What a button does.
-    struct Action
-    {
-        enum Type { App, RightClick, MiddleClick, Expose, ShowDesktop, Launchpad, Keys, None };
-        Type type { App };
-        std::vector<UInt32> keys; ///< With Keys
-    };
+    using Action = CZConfigTablet::Action;
 
     /// Reads them, and watches the file (see Crystals' initialization).
     static void Init() noexcept;

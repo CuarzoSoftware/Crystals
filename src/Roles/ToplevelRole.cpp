@@ -32,11 +32,9 @@
 #include <Core/ShellBus.h>
 #include <Louvre/Manager/LImageCaptureSession.h>
 #include <Louvre/Manager/LImageCaptureFrame.h>
-#include <Louvre/Roles/LSubsurfaceRole.h>
 #include <CZ/Ream/RPainter.h>
 #include <CZ/Ream/RPass.h>
 #include <CZ/Ream/RSurface.h>
-#include <functional>
 #include <algorithm>
 #include <optional>
 
@@ -914,15 +912,13 @@ void ToplevelRole::imageCaptureFrameRequest(LImageCaptureFrame *frame)
         painter->drawColor(SkRegion(SkIRect::MakeXYWH(0, barH - 1, bufferSize.width(), 1)));
     }
 
-    painter->setBlendMode(RBlendMode::SrcOver);
-
     // Surface coordinates relative to the window geometry (below the title bar), to buffer pixels
     const SkIPoint origin { -windowGeometry().x(), -windowGeometry().y() + titlebar };
 
-    const std::function<void(LSurface*, SkIPoint)> draw = [&](LSurface *s, SkIPoint pos)
+    drawCapture(*pass, region, { sx, sy }, origin, [&](LSurface &s, SkIPoint pos)
     {
         // Its background blur, behind everything it shows
-        if (auto *blur { static_cast<SurfaceBlurManager*>(s->backgroundBlur()) }; blur && blur->visible())
+        if (auto *blur { static_cast<SurfaceBlurManager*>(s.backgroundBlur()) }; blur && blur->visible())
         {
             SkCanvas &c { *pass->getCanvas() };
             c.save();
@@ -931,36 +927,8 @@ void ToplevelRole::imageCaptureFrameRequest(LImageCaptureFrame *frame)
             c.scale(sx, sy);
             blur->fx.drawBlurred(c);
             c.restore();
-            painter = pass->getPainter();
-            painter->setBlendMode(RBlendMode::SrcOver);
         }
-
-        for (auto *sub : s->subsurfacesBelow())
-            if (sub->surface()->mapped())
-                draw(sub->surface(), pos + sub->localPos());
-
-        if (auto image { s->image() })
-        {
-            RDrawImageInfo info {};
-            info.image = image;
-            info.src = s->srcRect();
-            info.srcScale = s->scale();
-            info.srcTransform = s->bufferTransform();
-            info.dst = SkIRect::MakeLTRB(
-                SkScalarRoundToInt(pos.x() * sx),
-                SkScalarRoundToInt(pos.y() * sy),
-                SkScalarRoundToInt((pos.x() + s->size().width()) * sx),
-                SkScalarRoundToInt((pos.y() + s->size().height()) * sy));
-            info.minFilter = info.magFilter = RImageFilter::Linear;
-            painter->drawImage(info, &region);
-        }
-
-        for (auto *sub : s->subsurfacesAbove())
-            if (sub->surface()->mapped())
-                draw(sub->surface(), pos + sub->localPos());
-    };
-
-    draw(surface(), origin);
+    });
     pass.reset();
     frame->ready();
 }

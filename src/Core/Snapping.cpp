@@ -1,4 +1,5 @@
 #include <Core/Snapping.h>
+#include <Core/SettingsWatch.h>
 #include <Core/Crystals.h>
 #include <Core/Log.h>
 #include <Core/Tabs.h>
@@ -15,21 +16,17 @@
 #include <Louvre/Seat/LKeyboard.h>
 #include <Louvre/Seat/LSeat.h>
 #include <AK/Nodes/AKRoundSolidColor.h>
-#include <CZ/Core/CZEventSource.h>
+#include <CZ/Settings/CZConfigWindows.h>
 #include <CZ/Core/CZLinearAnimation.h>
 #include <CZ/Core/CZTimer.h>
 #include <CZ/Core/CZWeak.h>
 #include <linux/input-event-codes.h>
-#include <sys/inotify.h>
 #include <sys/epoll.h>
 #include <unistd.h>
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
-#include <fstream>
 #include <map>
 #include <memory>
-#include <string>
 #include <unordered_map>
 
 // Within this far of a corner, along an edge, means that quarter.
@@ -54,11 +51,6 @@ static void FadeStep(CZAnimation *fade) noexcept;
 
 namespace
 {
-struct Settings
-{
-    bool edgeTiling { true }, menuBarFill { true }, altTiling { true }, margins { true }, tabs { false };
-};
-
 // Where a window was before it was snapped.
 struct Saved
 {
@@ -85,8 +77,8 @@ struct Grid
 
 struct State
 {
-    Settings settings;
-    std::shared_ptr<CZEventSource> watch;
+    CZConfigWindows settings;
+    std::unique_ptr<CZFileMonitor> watch;
     std::unordered_map<ToplevelRole*, Saved> snapped;
 
     std::map<Desk, Grid> grids; // Those not in the middle
@@ -113,57 +105,6 @@ struct State
 }
 
 static std::unique_ptr<State> s;
-
-static std::filesystem::path ConfigDir() noexcept
-{
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        return std::filesystem::path(config) / "cz-crystals";
-
-    const char *home { getenv("HOME") };
-    return std::filesystem::path(home ? home : "/") / ".config" / "cz-crystals";
-}
-
-static std::string Trim(const std::string &text) noexcept
-{
-    const auto a { text.find_first_not_of(" \t\r") };
-
-    if (a == std::string::npos)
-        return {};
-
-    return text.substr(a, text.find_last_not_of(" \t\r") - a + 1);
-}
-
-static Settings Load() noexcept
-{
-    Settings settings;
-    std::ifstream file(ConfigDir() / "windows.conf");
-    std::string line;
-
-    while (std::getline(file, line))
-    {
-        line = Trim(line);
-
-        if (line.empty() || line[0] == '#' || line[0] == '[')
-            continue;
-
-        const auto eq { line.find('=') };
-
-        if (eq == std::string::npos)
-            continue;
-
-        const std::string key { Trim(line.substr(0, eq)) };
-        const std::string value { Trim(line.substr(eq + 1)) };
-        const bool on { value == "true" || value == "1" || value == "yes" };
-
-        if (key == "EdgeTiling")       settings.edgeTiling = on;
-        else if (key == "MenuBarFill") settings.menuBarFill = on;
-        else if (key == "AltTiling")   settings.altTiling = on;
-        else if (key == "Margins")     settings.margins = on;
-        else if (key == "Tabs")        settings.tabs = on;
-    }
-
-    return settings;
-}
 
 /* --------------------------------- Preview --------------------------------- */
 
@@ -1099,46 +1040,13 @@ void Snapping::Init() noexcept
         return;
 
     s = std::make_unique<State>();
-    s->settings = Load();
+    s->settings = CZConfigWindows::Load();
 
-    // Changes: the file may be renamed into place, watch the directory
-    const auto dir { ConfigDir() };
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    const int fd { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
-
-    if (fd < 0 || inotify_add_watch(fd, dir.c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE) < 0)
-    {
-        if (fd >= 0)
-            close(fd);
-
-        Log(CZWarning, CZLN, "Can't watch {}: window settings apply on restart only", dir.string());
-        return;
-    }
-
-    s->watch = CZEventSource::Make(fd, EPOLLIN, CZOwn::Own, [](int fd, UInt32, CZEventSource *) {
-        alignas(inotify_event) char buf[4096];
-        ssize_t n;
-        bool changed { false };
-
-        while ((n = read(fd, buf, sizeof(buf))) > 0)
-            for (char *p = buf; p < buf + n;)
-            {
-                auto *ev { reinterpret_cast<inotify_event*>(p) };
-
-                if (ev->len > 0 && std::string(ev->name) == "windows.conf")
-                    changed = true;
-
-                p += sizeof(inotify_event) + ev->len;
-            }
-
-        if (changed && s)
-        {
-            s->settings = Load();
-            Tabs::SettingsChanged(); // Off: the groups come apart
-            PlaceAll();              // E.g. the margins
-        }
-    });
+    s->watch = std::make_unique<CZFileMonitor>(CZConfigWindows::FilePath(), [](CZFileMonitor *) {
+        s->settings = CZConfigWindows::Load();
+        Tabs::SettingsChanged(); // Off: the groups come apart
+        PlaceAll();              // E.g. the margins
+    }, SettingsDebounceMs);
 }
 
 void Snapping::Clear() noexcept

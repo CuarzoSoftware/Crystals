@@ -9,7 +9,7 @@ struct libinput_device;
  * @brief The mouse settings chosen in System Settings (Mouse), applied as soon as they change.
  *
  * Read from `$XDG_CONFIG_HOME/cz-crystals/mouse.conf` (`~/.config/cz-crystals/mouse.conf` by
- * default), written by System Settings (see its MouseSettings, keep both in sync), and watched:
+ * default), written by System Settings (see its MouseSettings; both use CZConfigMouse), and watched:
  *
  * - TrackingSpeed (-1: slowest … 1: fastest, 0 by default) and NaturalScrolling (true by default):
  *   libinput settings, applied to the pointer devices that aren't touchpads (DRM backend only).

@@ -1,4 +1,7 @@
 #include <Core/OutputConfig.h>
+#include <CZ/Core/Utils/CZConfigFile.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <Core/Log.h>
 #include <Core/CZTimer.h>
 #include <Seat/Seat.h>
@@ -11,10 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <format>
-#include <fstream>
 #include <memory>
-#include <pwd.h>
-#include <unistd.h>
 
 namespace fs = std::filesystem;
 
@@ -49,16 +49,6 @@ struct Ini
     }
 };
 
-std::string Trim(const std::string &s) noexcept
-{
-    const auto b { s.find_first_not_of(" \t\r") };
-
-    if (b == std::string::npos)
-        return "";
-
-    return s.substr(b, s.find_last_not_of(" \t\r") - b + 1);
-}
-
 std::string Get(const Section *s, const std::string &key) noexcept
 {
     if (s)
@@ -71,14 +61,13 @@ std::string Get(const Section *s, const std::string &key) noexcept
 
 Ini Load() noexcept
 {
+    // Sections may be empty (a set of displays), so CZConfigFile isn't enough
     Ini ini;
-    std::ifstream in { OutputConfig::FilePath() };
-    std::string line;
     Section *current {};
 
-    while (std::getline(in, line))
+    for (const std::string &text : CZStringUtils::Split(CZFileUtils::Read(OutputConfig::FilePath()).value_or(""), '\n'))
     {
-        line = Trim(line);
+        const std::string line { CZStringUtils::Trim(text) };
 
         if (line.empty() || line[0] == '#' || line[0] == ';')
             continue;
@@ -92,7 +81,7 @@ Ini Load() noexcept
         const auto eq { line.find('=') };
 
         if (current && eq != std::string::npos)
-            current->emplace_back(Trim(line.substr(0, eq)), Trim(line.substr(eq + 1)));
+            current->emplace_back(CZStringUtils::Trim(line.substr(0, eq)), CZStringUtils::Trim(line.substr(eq + 1)));
     }
 
     return ini;
@@ -100,41 +89,27 @@ Ini Load() noexcept
 
 void Write(const Ini &ini) noexcept
 {
-    const fs::path path { OutputConfig::FilePath() };
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
+    std::string text {
+        "# The displays' configuration, written by Crystals when one is applied (e.g. from System Settings).\n"
+        "# [Setup <displays>]: a set of displays connected at once, [Setup <displays> / <display>]: how each\n"
+        "# one was configured in it, [Display <display>]: its last configuration (for new setups).\n"
+        "# Mode=<width>x<height>@<refresh in mHz>, Transform=normal|90|180|270|flipped|flipped-90|flipped-180|flipped-270\n" };
 
-    // A temporary file first: a crash can't leave a truncated one
-    const fs::path tmp { path.string() + ".tmp" };
+    for (const auto &[name, section] : ini.sections)
     {
-        std::ofstream out { tmp, std::ios::trunc };
+        text += "\n[" + name + "]\n";
 
-        if (!out)
-        {
-            Log(CZError, CZLN, "Failed to write the displays configuration {}", tmp.string());
-            return;
-        }
-
-        out << "# The displays' configuration, written by Crystals when one is applied (e.g. from System Settings).\n"
-               "# [Setup <displays>]: a set of displays connected at once, [Setup <displays> / <display>]: how each\n"
-               "# one was configured in it, [Display <display>]: its last configuration (for new setups).\n"
-               "# Mode=<width>x<height>@<refresh in mHz>, Transform=normal|90|180|270|flipped|flipped-90|flipped-180|flipped-270\n";
-
-        for (const auto &[name, section] : ini.sections)
-        {
-            out << "\n[" << name << "]\n";
-
-            for (const auto &[k, v] : section)
-                out << k << '=' << v << '\n';
-        }
+        for (const auto &[k, v] : section)
+            text += k + "=" + v + "\n";
     }
 
-    fs::rename(tmp, path, ec);
+    const fs::path path { OutputConfig::FilePath() };
+    std::string error;
 
-    if (ec)
-        Log(CZError, CZLN, "Failed to save the displays configuration {}: {}", path.string(), ec.message());
-    else
+    if (CZFileUtils::Write(path, text, {}, &error))
         Log(CZInfo, CZLN, "Displays configuration saved to {}", path.string());
+    else
+        Log(CZError, CZLN, "Failed to save the displays configuration {}: {}", path.string(), error);
 }
 
 /* ------------------------------------------ Displays ----------------------------------------- */
@@ -144,7 +119,7 @@ const char *TransformNames[] { "normal", "90", "180", "270", "flipped", "flipped
 // Section names can't hold these
 std::string Clean(const std::string &text) noexcept
 {
-    std::string s { Trim(text) };
+    std::string s { CZStringUtils::Trim(text) };
 
     for (char &c : s)
         if (c == '[' || c == ']' || c == '/' || c == '+' || c == '\n' || c == '=')
@@ -377,23 +352,14 @@ std::unique_ptr<CZTimer> SaveTimer;
 
 /* ------------------------------------------- Public ------------------------------------------ */
 
+fs::path OutputConfig::FilePath() noexcept
+{
+    return CZConfigFile::Path("cz-crystals", "outputs.conf");
+}
+
 std::string OutputConfig::DisplayId(LOutput *output) noexcept
 {
     return Id(output);
-}
-
-fs::path OutputConfig::FilePath() noexcept
-{
-    fs::path dir;
-
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        dir = config;
-    else if (const char *home { getenv("HOME") }; home && home[0] == '/')
-        dir = fs::path(home) / ".config";
-    else if (const passwd *pw { getpwuid(getuid()) }; pw && pw->pw_dir)
-        dir = fs::path(pw->pw_dir) / ".config";
-
-    return dir / "cz-crystals" / "outputs.conf";
 }
 
 void OutputConfig::InitializeOutputs() noexcept

@@ -14,15 +14,13 @@
 #include <Louvre/Manager/LSessionLockManager.h>
 #include <Scene/Scene.h>
 #include <CZ/Core/CZBus.h>
+#include <CZ/Settings/CZConfigLockScreen.h>
 #include <CZ/Core/CZTimer.h>
 #include <systemd/sd-bus.h>
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>
-#include <filesystem>
-#include <fstream>
 #include <memory>
-#include <string>
 #include <vector>
 #include <fcntl.h>
 #include <unistd.h>
@@ -57,58 +55,10 @@ static UInt64 BootTimeMs() noexcept
     return UInt64(ts.tv_sec) * 1000 + UInt64(ts.tv_nsec) / 1000000;
 }
 
-static std::string Trim(const std::string &str) noexcept
-{
-    const auto b { str.find_first_not_of(" \t\r\n") };
-
-    if (b == std::string::npos)
-        return {};
-
-    return str.substr(b, str.find_last_not_of(" \t\r\n") - b + 1);
-}
-
-static std::filesystem::path FilePath() noexcept
-{
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        return std::filesystem::path(config) / "cz-crystals" / "lockscreen.conf";
-
-    if (const char *home { getenv("HOME") })
-        return std::filesystem::path(home) / ".config" / "cz-crystals" / "lockscreen.conf";
-
-    return {};
-}
-
 std::optional<UInt32> SleepLock::RequirePasswordAfter() noexcept
 {
-    std::ifstream file { FilePath() };
-    std::string line;
-    std::optional<UInt32> after { 0 };
-
-    while (std::getline(file, line))
-    {
-        const auto eq { line.find('=') };
-
-        if (line.empty() || line[0] == '#' || line[0] == '[' || eq == std::string::npos)
-            continue;
-
-        if (Trim(line.substr(0, eq)) != "RequirePasswordAfter")
-            continue;
-
-        const std::string value { Trim(line.substr(eq + 1)) };
-
-        if (value == "never" || value == "Never")
-            after.reset();
-        else
-        {
-            char *end {};
-            const unsigned long seconds { std::strtoul(value.c_str(), &end, 10) };
-
-            if (end != value.c_str() && *end == '\0')
-                after = UInt32(std::min<unsigned long>(seconds, UINT32_MAX));
-        }
-    }
-
-    return after;
+    const int after { CZConfigLockScreen::Load().requirePasswordAfter };
+    return after == CZConfigLockScreen::Never ? std::nullopt : std::optional<UInt32>(after);
 }
 
 // Lets logind go on sleeping

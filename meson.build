@@ -16,6 +16,8 @@ cz_core_dep         = dependency('cz-core', fallback:['cz-core', 'cz_core_dep'])
 cz_skia_dep         = dependency('cz-skia', fallback:['cz-skia', 'cz_skia_dep'], include_type: 'system')
 cz_ream_dep         = dependency('cz-ream', fallback:['cz-ream', 'cz_ream_dep'])
 cz_kay_dep          = dependency('cz-kay', fallback:['cz-kay', 'cz_kay_dep'])
+cz_xdgkit_dep       = dependency('cz-xdgkit', fallback:['cz-xdgkit', 'cz_xdgkit_dep']) # The user's folders, file URIs
+cz_settings_dep     = dependency('cz-settings', fallback:['cz-settings', 'cz_settings_dep'], default_options:['with_settings=false']) # The settings files (only the library)
 cz_heaven_dep       = dependency('cz-heaven-compositor', fallback:['cz-heaven', 'cz_heaven_compositor_dep'])
 
 executable(
@@ -35,6 +37,8 @@ executable(
         cz_skia_dep,
         cz_ream_dep,
         cz_kay_dep,
+        cz_xdgkit_dep,
+        cz_settings_dep,
         cz_heaven_dep
     ],
     install : true)
@@ -45,7 +49,7 @@ executable(
     'cz-screencapture',
     sources : ['tools/cz-screencapture/main.cpp', 'src/Capture/CaptureSettings.cpp'],
     include_directories: ['./src'],
-    dependencies : [dependency(['libsystemd', 'libelogind', 'basu'])],
+    dependencies : [cz_core_dep, cz_xdgkit_dep, dependency(['libsystemd', 'libelogind', 'basu'])],
     install : true)
 
 # Screen recordings (⇧⌘5, cz-screencapture -v): a client of the screen capture protocol
@@ -80,15 +84,16 @@ endforeach
 
 if screenrecord_ok
     wayland_scanner = find_program(dependency('wayland-scanner', native : true).get_variable(pkgconfig : 'wayland_scanner'))
+    protocols_dir = dependency('cz-protocols', fallback : ['cz-protocols', 'cz_protocols_dep']).get_variable('pkgdatadir')
     screenrecord_protocols = []
 
     foreach xml : ['ext-foreign-toplevel-list-v1', 'ext-image-capture-source-v1', 'ext-image-copy-capture-v1', 'linux-dmabuf-v1']
         screenrecord_protocols += custom_target(xml + '-client-header',
-            input : 'tools/cz-screenrecord/protocols' / xml + '.xml',
+            input : protocols_dir / (xml + '.xml'),
             output : xml + '-client-protocol.h',
             command : [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
         screenrecord_protocols += custom_target(xml + '-client-code',
-            input : 'tools/cz-screenrecord/protocols' / xml + '.xml',
+            input : protocols_dir / (xml + '.xml'),
             output : xml + '-client-protocol.c',
             command : [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
     endforeach

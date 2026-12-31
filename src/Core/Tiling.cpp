@@ -1,4 +1,5 @@
 #include <Core/Tiling.h>
+#include <Core/SettingsWatch.h>
 #include <Core/Snapping.h>
 #include <Core/Crystals.h>
 #include <Core/Log.h>
@@ -11,16 +12,13 @@
 #include <Louvre/Roles/LSurface.h>
 #include <Louvre/Seat/LSeat.h>
 #include <AK/Nodes/AKRoundSolidColor.h>
-#include <CZ/Core/CZEventSource.h>
 #include <CZ/Core/CZTimer.h>
+#include <CZ/Core/Utils/CZConfigFile.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <linux/input-event-codes.h>
-#include <sys/inotify.h>
 #include <sys/epoll.h>
-#include <unistd.h>
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <string>
@@ -84,7 +82,7 @@ struct State
     std::map<Key, std::unique_ptr<Node>> roots;
     std::unordered_map<ToplevelRole*, Node*> where;
     std::map<Key, CZWeak<ToplevelRole>> last;   // The window active last on each desktop
-    std::shared_ptr<CZEventSource> watch;
+    std::unique_ptr<CZFileMonitor> watch;
     CZTimer settle;
 
     // A drag or resize in progress
@@ -103,57 +101,26 @@ struct State
 
 static std::unique_ptr<State> s;
 
-static std::filesystem::path ConfigDir() noexcept
-{
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        return std::filesystem::path(config) / "cz-crystals";
-
-    const char *home { getenv("HOME") };
-    return std::filesystem::path(home ? home : "/") / ".config" / "cz-crystals";
-}
-
-static std::string Trim(const std::string &text) noexcept
-{
-    const auto a { text.find_first_not_of(" \t\r") };
-
-    if (a == std::string::npos)
-        return {};
-
-    return text.substr(a, text.find_last_not_of(" \t\r") - a + 1);
-}
-
 static Settings Load() noexcept
 {
     Settings st;
-    std::ifstream file { ConfigDir() / "tiling.conf" };
-    std::string line;
 
-    while (std::getline(file, line))
-    {
-        line = Trim(line);
-        const auto eq { line.find('=') };
-
-        if (line.empty() || line[0] == '#' || line[0] == '[' || eq == std::string::npos)
-            continue;
-
-        const std::string key { Trim(line.substr(0, eq)) };
-        const std::string value { Trim(line.substr(eq + 1)) };
-
+    CZConfigFile::Read(CZConfigFile::Path("cz-crystals", "tiling.conf"), [&st](std::string_view, std::string_view key, const std::string &value) {
         if (key == "Enabled")
-            st.enabled = value == "true" || value == "1";
+            st.enabled = CZConfigFile::Bool(value);
         else if (key == "Gap")
-            st.gap = std::clamp(std::atoi(value.c_str()), 0, 64);
+            st.gap = CZConfigFile::Number(value, 0, 64, st.gap);
         else if (key == "GapHiddenOnSingle")
-            st.gapHiddenOnSingle = value == "true" || value == "1";
+            st.gapHiddenOnSingle = CZConfigFile::Bool(value);
         else if (key == "Float")
         {
             const auto bar { value.find('|') };
-            Rule rule { Trim(value.substr(0, bar)), bar == std::string::npos ? std::string() : Trim(value.substr(bar + 1)) };
+            Rule rule { CZStringUtils::Trim(value.substr(0, bar)), bar == std::string::npos ? std::string() : CZStringUtils::Trim(value.substr(bar + 1)) };
 
             if (!rule.appId.empty() || !rule.title.empty())
                 st.rules.emplace_back(std::move(rule));
         }
-    }
+    });
 
     return st;
 }
@@ -181,7 +148,7 @@ static bool FloatedByRule(const ToplevelRole &toplevel) noexcept
         while (at <= rule.title.size())
         {
             const auto comma { rule.title.find(',', at) };
-            const std::string part { Trim(rule.title.substr(at, comma == std::string::npos ? std::string::npos : comma - at)) };
+            const std::string part { CZStringUtils::Trim(rule.title.substr(at, comma == std::string::npos ? std::string::npos : comma - at)) };
 
             if (!part.empty())
             {
@@ -1001,40 +968,9 @@ void Tiling::Init() noexcept
                 Layout(key, false);
     });
 
-    // Changes: the file may be renamed into place, watch the directory
-    const auto dir { ConfigDir() };
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    const int fd { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
-
-    if (fd < 0 || inotify_add_watch(fd, dir.c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE) < 0)
-    {
-        if (fd >= 0)
-            close(fd);
-
-        Log(CZWarning, CZLN, "Can't watch {}: tiling settings apply on restart only", dir.string());
-        return;
-    }
-
-    s->watch = CZEventSource::Make(fd, EPOLLIN, CZOwn::Own, [](int fd, UInt32, CZEventSource *) {
-        alignas(inotify_event) char buf[4096];
-        ssize_t n;
-        bool changed { false };
-
-        while ((n = read(fd, buf, sizeof(buf))) > 0)
-            for (char *p = buf; p < buf + n;)
-            {
-                auto *ev { reinterpret_cast<inotify_event*>(p) };
-
-                if (ev->len > 0 && std::string(ev->name) == "tiling.conf")
-                    changed = true;
-
-                p += sizeof(inotify_event) + ev->len;
-            }
-
-        if (changed && s)
-            Apply();
-    });
+    s->watch = std::make_unique<CZFileMonitor>(CZConfigFile::Path("cz-crystals", "tiling.conf"), [](CZFileMonitor *) {
+        Apply();
+    }, SettingsDebounceMs);
 }
 
 void Tiling::Clear() noexcept

@@ -7,7 +7,7 @@
  * @brief The keyboard settings chosen in System Settings (Keyboard), applied as soon as they change.
  *
  * Read from `$XDG_CONFIG_HOME/cz-crystals/keyboard.conf` (`~/.config/cz-crystals/keyboard.conf` by
- * default), written by System Settings (see its KeyboardSettings, keep both in sync), and watched:
+ * default), written by System Settings (see its KeyboardSettings; both use CZConfigKeyboard), and watched:
  *
  * - RepeatRate (repeats per second, 0: none) and RepeatDelay (ms): LKeyboard::setRepeatInfo().
  * - Layouts and Variants (comma separated, XKB names): the keymap. With several, Super+Space

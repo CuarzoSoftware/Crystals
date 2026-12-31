@@ -9,7 +9,7 @@
  *        configuration (see OutputConfig), applied as soon as they change.
  *
  * Read from `$XDG_CONFIG_HOME/cz-crystals/displays.conf` (`~/.config/cz-crystals/displays.conf` by
- * default), written by System Settings (see its DisplaySettings, keep both in sync), and watched:
+ * default), written by System Settings (see its DisplaySettings; both use CZConfigDisplays), and watched:
  *
  * @code
  * [Oversampling]

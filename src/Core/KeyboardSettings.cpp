@@ -1,24 +1,19 @@
 #include <Core/KeyboardSettings.h>
+#include <Core/SettingsWatch.h>
 #include <Core/Log.h>
 #include <Core/CZTimer.h>
 #include <Core/CZBusWorker.h>
-#include <Core/CZEventSource.h>
+#include <CZ/Settings/CZConfigKeyboard.h>
 #include <Louvre/Seat/LSeat.h>
 #include <Louvre/Seat/LKeyboard.h>
 #include <systemd/sd-bus.h>
-#include <sys/inotify.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <memory>
-#include <sstream>
 #include <string>
-#include <vector>
 #include <unistd.h>
 
-static constexpr const char *SystemKeyboardConf { "/etc/X11/xorg.conf.d/00-keyboard.conf" };
 static constexpr const char *UPower { "org.freedesktop.UPower" };
 static constexpr const char *KbdPath { "/org/freedesktop/UPower/KbdBacklight" };
 static constexpr const char *KbdIface { "org.freedesktop.UPower.KbdBacklight" };
@@ -27,17 +22,15 @@ namespace
 {
 struct Settings
 {
-    Int32 repeatRate { 32 }, repeatDelay { 500 };
+    CZConfigKeyboard config;
     std::string layouts, variants; // Empty layouts: not set
-    Int32 backlightTimeout { 0 };
 };
 
 struct State
 {
     Settings applied;
     bool appliedOnce { false };
-    std::shared_ptr<CZEventSource> watch;
-    int watchFd { -1 };
+    std::unique_ptr<CZFileMonitor> watch;
 
     // The backlight
     std::unique_ptr<CZBusWorker> worker;
@@ -51,74 +44,16 @@ struct State
 std::unique_ptr<State> s;
 }
 
-static std::string Trim(const std::string &str) noexcept
-{
-    const auto b { str.find_first_not_of(" \t\r\n") };
-
-    if (b == std::string::npos)
-        return {};
-
-    return str.substr(b, str.find_last_not_of(" \t\r\n") - b + 1);
-}
-
-static std::filesystem::path ConfigDir() noexcept
-{
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        return std::filesystem::path(config) / "cz-crystals";
-
-    if (const char *home { getenv("HOME") })
-        return std::filesystem::path(home) / ".config" / "cz-crystals";
-
-    return {};
-}
-
 static Settings Load() noexcept
 {
-    Settings st;
-    std::ifstream file { ConfigDir() / "keyboard.conf" };
-    std::string line;
-
-    while (std::getline(file, line))
-    {
-        const auto eq { line.find('=') };
-
-        if (line.empty() || line[0] == '#' || line[0] == '[' || eq == std::string::npos)
-            continue;
-
-        const std::string key { Trim(line.substr(0, eq)) }, value { Trim(line.substr(eq + 1)) };
-
-        if (key == "RepeatRate")
-            st.repeatRate = std::clamp(std::atoi(value.c_str()), 0, 100);
-        else if (key == "RepeatDelay")
-            st.repeatDelay = std::clamp(std::atoi(value.c_str()), 100, 5000);
-        else if (key == "Layouts")
-            st.layouts = value;
-        else if (key == "Variants")
-            st.variants = value;
-        else if (key == "BacklightTimeout")
-            st.backlightTimeout = std::max(0, std::atoi(value.c_str()));
-    }
+    Settings st { CZConfigKeyboard::Load(), {}, {} };
 
     // No layout chosen: the system's (unless the environment sets XKB's default)
-    if (st.layouts.empty() && !getenv("XKB_DEFAULT_LAYOUT"))
-    {
-        std::ifstream sys { SystemKeyboardConf };
+    if (st.config.sources.empty() && !getenv("XKB_DEFAULT_LAYOUT"))
+        st.config.sources = CZConfigKeyboard::SystemSources();
 
-        const auto quoted = [](const std::string &l) -> std::string {
-            const auto last { l.rfind('"') };
-            const auto first { last == std::string::npos || last == 0 ? std::string::npos : l.rfind('"', last - 1) };
-            return first == std::string::npos ? std::string() : l.substr(first + 1, last - first - 1);
-        };
-
-        while (std::getline(sys, line))
-        {
-            if (line.find("\"XkbLayout\"") != std::string::npos)
-                st.layouts = quoted(line);
-            else if (line.find("\"XkbVariant\"") != std::string::npos)
-                st.variants = quoted(line);
-        }
-    }
-
+    st.layouts = CZConfigKeyboard::Layouts(st.config.sources);
+    st.variants = CZConfigKeyboard::Variants(st.config.sources);
     return st;
 }
 
@@ -202,8 +137,8 @@ static void Apply() noexcept
     const Settings st { Load() };
     auto *keyboard { seat()->keyboard() };
 
-    if (!s->appliedOnce || st.repeatRate != s->applied.repeatRate || st.repeatDelay != s->applied.repeatDelay)
-        keyboard->setRepeatInfo(st.repeatRate, st.repeatDelay);
+    if (!s->appliedOnce || st.config.repeatRate != s->applied.config.repeatRate || st.config.repeatDelay != s->applied.config.repeatDelay)
+        keyboard->setRepeatInfo(st.config.repeatRate, st.config.repeatDelay);
 
     if (!st.layouts.empty() && (!s->appliedOnce || st.layouts != s->applied.layouts || st.variants != s->applied.variants))
     {
@@ -214,9 +149,9 @@ static void Apply() noexcept
             Log(CZWarning, CZLN, "Invalid keyboard layouts \"{}\" (variants \"{}\")", st.layouts, st.variants);
     }
 
-    if (st.backlightTimeout != s->timeoutSec)
+    if (st.config.backlightTimeout != s->timeoutSec)
     {
-        s->timeoutSec = st.backlightTimeout;
+        s->timeoutSec = st.config.backlightTimeout;
         StartIdleTimer();
     }
 
@@ -248,40 +183,9 @@ void KeyboardSettings::Init() noexcept
 
     Apply();
 
-    // Changes: the file is renamed into place (see System Settings), watch the directory
-    const auto dir { ConfigDir() };
-    std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    const int fd { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
-
-    if (fd < 0 || inotify_add_watch(fd, dir.c_str(), IN_CLOSE_WRITE | IN_MOVED_TO | IN_DELETE) < 0)
-    {
-        if (fd >= 0)
-            close(fd);
-
-        Log(CZWarning, CZLN, "Can't watch {}: keyboard settings apply on restart only", dir.string());
-        return;
-    }
-
-    s->watch = CZEventSource::Make(fd, EPOLLIN, CZOwn::Own, [](int fd, UInt32, CZEventSource *) {
-        alignas(inotify_event) char buf[4096];
-        ssize_t n;
-        bool changed { false };
-
-        while ((n = read(fd, buf, sizeof(buf))) > 0)
-            for (char *p = buf; p < buf + n;)
-            {
-                auto *ev { reinterpret_cast<inotify_event*>(p) };
-
-                if (ev->len > 0 && std::string(ev->name) == "keyboard.conf")
-                    changed = true;
-
-                p += sizeof(inotify_event) + ev->len;
-            }
-
-        if (changed)
-            Apply();
-    });
+    s->watch = std::make_unique<CZFileMonitor>(CZConfigKeyboard::FilePath(), [](CZFileMonitor *) {
+        Apply();
+    }, SettingsDebounceMs);
 }
 
 void KeyboardSettings::Clear() noexcept

@@ -9,8 +9,8 @@
  *        screen saver begins or display is turned off").
  *
  * Read from `$XDG_CONFIG_HOME/cz-crystals/lockscreen.conf` (`~/.config/cz-crystals/lockscreen.conf`
- * by default), written by System Settings (Lock Screen; see its LockScreenSettings, keep both in
- * sync), when it's needed (every time the computer goes to sleep and wakes up):
+ * by default), written by System Settings (Lock Screen, see its LockScreenSettings; both use
+ * CZConfigLockScreen), when it's needed (every time the computer goes to sleep and wakes up):
  *
  * - RequirePasswordAfter (`[Sleep]`): seconds asleep after which waking it asks for the password,
  *   `0` (the default) for right away, or `never`.

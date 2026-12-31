@@ -1,21 +1,14 @@
 #include <Capture/CaptureSettings.h>
-#include <algorithm>
+#include <CZ/Core/Utils/CZConfigFile.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
+#include <CZ/Core/Utils/CZPaths.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
+#include <CZ/XDG/XDGUserDirs.h>
 #include <cstdlib>
-#include <fstream>
 #include <sstream>
-#include <unistd.h>
 
+using namespace CZ;
 namespace fs = std::filesystem;
-
-static std::string Trim(const std::string &s) noexcept
-{
-    const auto b { s.find_first_not_of(" \t\r\n") };
-
-    if (b == std::string::npos)
-        return {};
-
-    return s.substr(b, s.find_last_not_of(" \t\r\n") - b + 1);
-}
 
 static std::optional<bool> ParseBool(const std::string &v) noexcept
 {
@@ -28,74 +21,19 @@ static std::optional<bool> ParseBool(const std::string &v) noexcept
     return {};
 }
 
-static fs::path Home() noexcept
-{
-    const char *home { getenv("HOME") };
-    return home && home[0] == '/' ? fs::path(home) : fs::path();
-}
-
-// An XDG user dir (user-dirs.dirs), home / fallback if unset (or $HOME: "disabled")
-static fs::path UserDir(const std::string &key, const char *fallback) noexcept
-{
-    const fs::path home { Home() };
-
-    if (home.empty())
-        return {};
-
-    fs::path configHome { home / ".config" };
-
-    if (const char *env { getenv("XDG_CONFIG_HOME") }; env && env[0] == '/')
-        configHome = env;
-
-    const std::string prefix { key + "=" };
-    std::ifstream in { configHome / "user-dirs.dirs" };
-    std::string line;
-    fs::path dir;
-
-    while (std::getline(in, line))
-    {
-        if (!line.starts_with(prefix))
-            continue;
-
-        std::string value { line.substr(prefix.size()) };
-
-        if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
-            value = value.substr(1, value.size() - 2);
-
-        if (value.starts_with("$HOME"))
-            dir = home / value.substr(value.size() > 5 && value[5] == '/' ? 6 : 5);
-        else if (!value.empty() && value.front() == '/')
-            dir = value;
-    }
-
-    if (dir.empty() || dir == home)
-        dir = home / fallback;
-
-    return dir;
-}
-
 fs::path CaptureSettings::DesktopDir() noexcept
 {
-    return UserDir("XDG_DESKTOP_DIR", "Desktop");
+    return XDGUserDirs::Get(XDGUserDirs::Desktop);
 }
 
 fs::path CaptureSettings::DocumentsDir() noexcept
 {
-    return UserDir("XDG_DOCUMENTS_DIR", "Documents");
+    return XDGUserDirs::Get(XDGUserDirs::Documents);
 }
 
 fs::path CaptureSettings::FilePath() noexcept
 {
-    fs::path dir;
-
-    if (const char *config { getenv("XDG_CONFIG_HOME") }; config && config[0] == '/')
-        dir = config;
-    else if (const fs::path home { Home() }; !home.empty())
-        dir = home / ".config";
-    else
-        return {};
-
-    return dir / "cz-crystals" / "screenshot.conf";
+    return CZConfigFile::Path("cz-crystals", "screenshot.conf");
 }
 
 fs::path CaptureSettings::locationDir() const noexcept
@@ -104,16 +42,16 @@ fs::path CaptureSettings::locationDir() const noexcept
         return DesktopDir();
 
     if (location == "~")
-        return Home();
+        return CZPaths::Home();
 
     if (location.starts_with("~/"))
-        return Home() / location.substr(2);
+        return CZPaths::Home() / location.substr(2);
 
     if (location.front() == '/')
         return location;
 
     // Relative: to the home folder
-    return Home() / location;
+    return CZPaths::Home() / location;
 }
 
 const std::vector<std::string> &CaptureSettings::Keys() noexcept
@@ -165,7 +103,7 @@ std::optional<std::string> CaptureSettings::get(const std::string &key) const no
 
 bool CaptureSettings::set(const std::string &key, const std::string &rawValue) noexcept
 {
-    const std::string value { Trim(rawValue) };
+    const std::string value { CZStringUtils::Trim(rawValue) };
 
     const auto setBool = [&](bool &field) {
         const auto v { ParseBool(value) };
@@ -198,8 +136,7 @@ bool CaptureSettings::set(const std::string &key, const std::string &rawValue) n
 
     if (key == "type")
     {
-        std::string t { value };
-        std::transform(t.begin(), t.end(), t.begin(), [](unsigned char c){ return std::tolower(c); });
+        const std::string t { CZStringUtils::Lower(value) };
 
         if (!ValidType(t))
             return false;
@@ -279,59 +216,20 @@ bool CaptureSettings::reset(const std::string &key) noexcept
 CaptureSettings CaptureSettings::Load() noexcept
 {
     CaptureSettings s;
-    std::ifstream file { FilePath() };
-    std::string line;
 
-    while (std::getline(file, line))
-    {
-        const auto eq { line.find('=') };
-
-        if (line.empty() || line[0] == '#' || line[0] == '[' || eq == std::string::npos)
-            continue;
-
-        s.set(Trim(line.substr(0, eq)), line.substr(eq + 1));
-    }
+    CZConfigFile::Read(FilePath(), [&s](std::string_view, std::string_view key, const std::string &value) {
+        s.set(std::string(key), value);
+    });
 
     return s;
 }
 
 bool CaptureSettings::save() const noexcept
 {
-    const fs::path path { FilePath() };
+    std::string text { "# Screenshots and screen recordings (see cz-screencapture defaults)\n" };
 
-    if (path.empty())
-        return false;
+    for (const auto &key : Keys())
+        text += key + "=" + get(key).value_or("") + "\n";
 
-    std::error_code ec;
-    fs::create_directories(path.parent_path(), ec);
-
-    const fs::path tmp { path.string() + ".tmp" + std::to_string(getpid()) };
-
-    {
-        std::ofstream out { tmp, std::ios::trunc };
-
-        if (!out)
-            return false;
-
-        out << "# Screenshots and screen recordings (see cz-screencapture defaults)\n";
-
-        for (const auto &key : Keys())
-            out << key << "=" << get(key).value_or("") << "\n";
-
-        if (!out.flush())
-        {
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-
-    fs::rename(tmp, path, ec);
-
-    if (ec)
-    {
-        fs::remove(tmp, ec);
-        return false;
-    }
-
-    return true;
+    return CZFileUtils::Write(FilePath(), text);
 }

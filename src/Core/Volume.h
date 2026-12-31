@@ -4,14 +4,8 @@
 #include <Core/Types.h>
 #include <Core/CZObject.h>
 #include <Core/CZTimer.h>
-#include <Core/CZEventSource.h>
-#include <condition_variable>
-#include <deque>
-#include <functional>
+#include <Core/CZWorker.h>
 #include <memory>
-#include <mutex>
-#include <thread>
-#include <vector>
 
 class VolumeHUD;
 
@@ -23,7 +17,7 @@ class VolumeHUD;
  * repeats it. The keys are taken by the compositor (never sent to clients).
  *
  * Nothing blocks the compositor: wpctl and the sound player run on a
- * background thread, the HUD is updated when they're done (and right away with the expected level).
+ * background thread (see CZWorker), the HUD is updated when they're done (and right away with the expected level).
  * Volume changes from anywhere else don't show the HUD.
  */
 class Volume final : public CZObject
@@ -44,11 +38,6 @@ private:
     enum Action { Up, Down, Mute };
     void run(Action action) noexcept;
 
-    // Background thread: jobs return what to do next on the main thread.
-    using Job = std::function<std::function<void()>()>;
-    void enqueue(Job job) noexcept;
-    void loop() noexcept;
-
     std::unique_ptr<VolumeHUD> m_hud;
 
     // Last known state (-1: unknown yet).
@@ -59,13 +48,7 @@ private:
     UInt32 m_repeatKey { 0 };
     CZTimer m_repeat;
 
-    std::mutex m_mutex;
-    std::condition_variable m_cv;
-    std::deque<Job> m_jobs;
-    std::vector<std::function<void()>> m_done;
-    bool m_quit { false };
-    std::shared_ptr<CZEventSource> m_wake;
-    std::thread m_thread;
+    CZWorker m_worker { { .name = "cz-volume" } };
 };
 
 #endif // VOLUME_H

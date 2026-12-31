@@ -1,6 +1,7 @@
 #include <Core/ShellServices.h>
 #include <Core/Log.h>
 #include <CZ/Louvre/LLauncher.h>
+#include <CZ/Core/Utils/CZPaths.h>
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
@@ -27,8 +28,8 @@ void ShellServices::Init() noexcept
 
 std::filesystem::path ShellServices::EnvironmentFile() noexcept
 {
-    const char *runtime { getenv("XDG_RUNTIME_DIR") };
-    return runtime && *runtime ? std::filesystem::path(runtime) / "cuarzo-session.env" : std::filesystem::path();
+    const auto runtime { CZPaths::Runtime() };
+    return runtime.empty() ? runtime : runtime / "cuarzo-session.env";
 }
 
 // Set by systemd or the shell for this very process

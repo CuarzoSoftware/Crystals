@@ -20,10 +20,10 @@
 #include <CZ/skia/core/SkMaskFilter.h>
 #include <CZ/skia/core/SkBlurTypes.h>
 #include <CZ/skia/core/SkRRect.h>
+#include <CZ/XDG/XDGUri.h>
 #include <linux/input-event-codes.h>
 #include <fstream>
 #include <memory>
-#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -58,26 +58,6 @@ namespace
         if (ext == ".mov") return "video/quicktime";
         if (ext == ".mp4") return "video/mp4";
         return "image/png";
-    }
-
-    std::string FileUri(const fs::path &path) noexcept
-    {
-        static constexpr char hex[] { "0123456789ABCDEF" };
-        std::string uri { "file://" };
-
-        for (unsigned char c : path.string())
-        {
-            if (std::isalnum(c) || c == '/' || c == '-' || c == '_' || c == '.' || c == '~')
-                uri += char(c);
-            else
-            {
-                uri += '%';
-                uri += hex[c >> 4];
-                uri += hex[c & 15];
-            }
-        }
-
-        return uri;
     }
 
     class Thumbnail final : public CZObject
@@ -525,7 +505,7 @@ namespace
             // Desk shows it selected (org.freedesktop.FileManager1)
             LLauncher::launch("gdbus call --session --dest org.freedesktop.FileManager1 --object-path /org/freedesktop/FileManager1 "
                               "--method org.freedesktop.FileManager1.ShowItems " +
-                              Screenshot::ShellQuote("['" + FileUri(item.path) + "']") + " ''");
+                              Screenshot::ShellQuote("['" + XDGUri::FromPath(item.path) + "']") + " ''");
         }});
         items.push_back(Item::MakeSeparator());
         items.push_back({ .title = "Delete", .action = [this]{ finish(End::Discard); } });

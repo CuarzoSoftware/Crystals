@@ -25,19 +25,18 @@
 #include <CZ/skia/encode/SkPngEncoder.h>
 #include <CZ/skia/encode/SkJpegEncoder.h>
 #include <CZ/skia/encode/SkWebpEncoder.h>
+#include <CZ/Core/Utils/CZFileUtils.h>
+#include <CZ/Core/Utils/CZProcess.h>
+#include <CZ/Core/Utils/CZStringUtils.h>
 #include <drm_fourcc.h>
 #include <algorithm>
 #include <cmath>
 #include <ctime>
 #include <deque>
 #include <format>
-#include <fstream>
 #include <mutex>
-#include <sstream>
 #include <thread>
 #include <unordered_map>
-#include <spawn.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -90,42 +89,7 @@ namespace
         GetScene()->captureContent.setVisible(!hide);
     }
 
-    std::string Lower(std::string s) noexcept
-    {
-        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c){ return std::tolower(c); });
-        return s;
-    }
-
     // Runs argv, waits for it. Any thread
-    bool Run(const std::vector<std::string> &args) noexcept
-    {
-        std::vector<char*> argv;
-
-        for (const auto &a : args)
-            argv.push_back(const_cast<char*>(a.c_str()));
-
-        argv.push_back(nullptr);
-
-        posix_spawn_file_actions_t actions;
-        posix_spawn_file_actions_init(&actions);
-        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
-        posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
-        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-
-        pid_t pid;
-        const int r { posix_spawnp(&pid, argv[0], &actions, nullptr, argv.data(), environ) };
-        posix_spawn_file_actions_destroy(&actions);
-
-        if (r != 0)
-            return false;
-
-        int status { 0 };
-
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-
-        return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-    }
-
     void Finish(const Screenshot::Request &req, Screenshot::Result result) noexcept
     {
         if (!result.ok)
@@ -284,7 +248,7 @@ namespace
 
                 if (type.empty())
                 {
-                    const std::string ext { Lower(req.files[i].extension().string()) };
+                    const std::string ext { CZStringUtils::Lower(req.files[i].extension().string()) };
                     type = ext.size() > 1 ? ext.substr(1) : std::string();
                 }
 
@@ -951,13 +915,8 @@ std::string Screenshot::Encode(const SkBitmap &bitmap, const std::string &type) 
 
             args.push_back(out.string());
 
-            if (Run(args))
-            {
-                std::ifstream in { out, std::ios::binary };
-                std::ostringstream ss;
-                ss << in.rdbuf();
-                result = ss.str();
-            }
+            if (CZProcess::Run(args).ok())
+                result = CZFileUtils::Read(out).value_or("");
             else
                 Log(CZError, CZLN, "Screenshot: ffmpeg couldn't write {} (is it installed?)", type);
         }
@@ -973,32 +932,5 @@ std::string Screenshot::Encode(const SkBitmap &bitmap, const std::string &type) 
 
 bool Screenshot::WriteFile(const fs::path &path, const std::string &data) noexcept
 {
-    std::error_code ec;
-
-    if (path.has_parent_path())
-        fs::create_directories(path.parent_path(), ec);
-
-    // Written under a temporary name: the desktop never shows a partial file
-    const fs::path tmp { path.parent_path() / ("." + path.filename().string() + ".part") };
-
-    {
-        std::ofstream out { tmp, std::ios::binary | std::ios::trunc };
-
-        if (!out || !out.write(data.data(), std::streamsize(data.size())) || !out.flush())
-        {
-            out.close();
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-
-    fs::rename(tmp, path, ec);
-
-    if (ec)
-    {
-        fs::remove(tmp, ec);
-        return false;
-    }
-
-    return true;
+    return CZFileUtils::Write(path, data);
 }

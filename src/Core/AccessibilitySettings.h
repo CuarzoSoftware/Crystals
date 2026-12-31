@@ -2,13 +2,14 @@
 #define ACCESSIBILITYSETTINGS_H
 
 #include <Core/Types.h>
+#include <CZ/Settings/CZConfigAccessibility.h>
 
 /**
  * @brief The accessibility settings chosen in System Settings (Accessibility), applied as soon as
  *        they change.
  *
  * Read from `$XDG_CONFIG_HOME/cz-crystals/accessibility.conf` (`~/.config/cz-crystals/accessibility.conf`
- * by default), written by System Settings (see its AccessibilitySettings, keep both in sync), and
+ * by default), written by System Settings (see its AccessibilitySettings; both use CZConfigAccessibility), and
  * watched:
  *
  * - ScrollZoom (false by default): scrolling while holding ZoomModifier zooms the screen under the
@@ -26,7 +27,7 @@
 class AccessibilitySettings
 {
 public:
-    enum class Modifier { Control, Alt, Super };
+    using Modifier = CZConfigAccessibility::Modifier;
 
     /// Reads them, and watches the file (see Crystals' initialization).
     static void Init() noexcept;

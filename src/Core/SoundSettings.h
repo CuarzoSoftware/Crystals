@@ -2,32 +2,19 @@
 #define SOUNDSETTINGS_H
 
 #include <Core/Types.h>
-#include <filesystem>
-#include <string>
+#include <CZ/Settings/CZConfigSound.h>
 
 /**
  * @brief The alert and sound effects settings, chosen in System Settings (Sound).
  *
  * Stored in `$XDG_CONFIG_HOME/cz-crystals/sound.conf` (`~/.config/cz-crystals/sound.conf` by
- * default) by System Settings (see its AlertSettings, keep both in sync). Read again each time
+ * default) by System Settings (see its AlertSettings; both use CZConfigSound). Read again each time
  * (Load()): it's tiny, and changes apply right away.
  *
  * Sounds are played with `pw-play`, without waiting for them.
  */
-struct SoundSettings
+struct SoundSettings : CZConfigSound
 {
-    std::string sound { "bell" };   ///< Alert sound: a freedesktop sound theme name (or a path)
-    std::string device;             ///< Output (PipeWire node name) for alerts, empty: the default one
-    float volume { 0.75f };         ///< Alert volume, 0..1
-    bool startupSound { false };    ///< Played when Crystals starts
-    bool interfaceSounds { true };  ///< Crystals' own sound effects (see PlayInterfaceSound())
-    bool volumeFeedback { true };   ///< Played when the volume keys change the volume (see Volume)
-
-    static std::filesystem::path FilePath() noexcept;
-
-    /// The current settings (defaults if never saved). Thread safe.
-    static SoundSettings Load() noexcept;
-
     /// The file of a sound theme name (or @p name if it's a path), empty if not found: Cuarzo's
     /// sound theme (`sounds/cuarzo/stereo` in the XDG data folders) first, then freedesktop's.
     static std::string SoundPath(const std::string &name) noexcept;

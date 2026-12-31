@@ -9,7 +9,7 @@ struct libinput_device;
  * @brief The trackpad settings chosen in System Settings (Trackpad), applied as soon as they change.
  *
  * Read from `$XDG_CONFIG_HOME/cz-crystals/trackpad.conf` (`~/.config/cz-crystals/trackpad.conf` by
- * default), written by System Settings (see its TrackpadSettings, keep both in sync), and watched:
+ * default), written by System Settings (see its TrackpadSettings; both use CZConfigTrackpad), and watched:
  *
  * - TrackingSpeed (-1: slowest … 1: fastest, 0 by default): the pointer acceleration.
  * - SecondaryClick: `TwoFingers` (click or tap with two fingers, the default) or `BottomRight`

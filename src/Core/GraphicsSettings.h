@@ -1,14 +1,13 @@
 #ifndef GRAPHICSSETTINGS_H
 #define GRAPHICSSETTINGS_H
 
-#include <filesystem>
-#include <string>
+#include <CZ/Settings/CZConfigGraphics.h>
 
 /**
  * @brief The graphics settings, applied when Crystals starts (they need a new session to change).
  *
  * Stored in `$XDG_CONFIG_HOME/cz-crystals/graphics.conf` (`~/.config/cz-crystals/graphics.conf` by
- * default) by System Settings (Displays > Graphics, see its GraphicsSettings, keep both in sync):
+ * default) by System Settings (Displays > Graphics, see its GraphicsSettings; both use CZConfigGraphics):
  *
  * - `MainGPU`: `auto`, or the PCI address (or DRM node) of the GPU Crystals renders with
  *   (`CZ_SRM_MAIN_DEVICE`).
@@ -24,20 +23,8 @@
  * copied to `$XDG_RUNTIME_DIR/cz-crystals/graphics.conf`: System Settings compares both to tell
  * whether logging out and back in is needed.
  */
-struct GraphicsSettings
+struct GraphicsSettings : CZ::CZConfigGraphics
 {
-    std::string mainGPU { "auto" };
-    std::string graphicsAPI { "auto" }; ///< "auto", "gl", "vk" or "raster" (CZ_REAM_GAPI)
-    int buffering { 3 };
-    bool directScanout { true };
-    bool legacyAPI { false };
-    bool legacyCursor { true };
-
-    static std::filesystem::path FilePath() noexcept;
-    static std::filesystem::path AppliedPath() noexcept;
-    static GraphicsSettings Load(const std::filesystem::path &path) noexcept;
-    void save(const std::filesystem::path &path) const noexcept;
-
     /// Reads them and sets the environment variables, before anything is initialized (see main()).
     static void Apply() noexcept;
 };

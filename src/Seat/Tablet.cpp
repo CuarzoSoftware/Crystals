@@ -20,6 +20,7 @@
 #include <Effects/TopbarAutoHide.h>
 #include <Effects/Zoom.h>
 #include <Capture/CaptureUI.h>
+#include <Capture/CaptureRequest.h>
 #include <Capture/ScreenRecorder.h>
 #include <AK/AKApp.h>
 #include <Core/ShellBus.h>
@@ -98,7 +99,7 @@ TabletSettings::Action Tablet::begin(const void *source, UInt32 button, const Ta
         SendKey(code, true, e);
 
     // Like the keyboard shortcuts (see Keyboard)
-    if (SessionLockManager::IsLocked() || CaptureUI::Active())
+    if (SessionLockManager::IsLocked() || CaptureUI::Active() || CaptureRequest::Active())
         return a;
 
     switch (a.type)

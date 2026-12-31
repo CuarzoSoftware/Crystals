@@ -21,6 +21,7 @@ struct Settings
     AccessibilitySettings::Modifier zoomModifier { AccessibilitySettings::Modifier::Super };
     bool reduceTransparency { false };
     bool onlyNewDamage { false };
+    bool debugShortcuts { true };
 };
 
 struct State
@@ -74,6 +75,8 @@ static Settings Load() noexcept
             st.reduceTransparency = value == "true" || value == "1";
         else if (key == "OnlyNewDamage")
             st.onlyNewDamage = value == "true" || value == "1";
+        else if (key == "DebugShortcuts")
+            st.debugShortcuts = value == "true" || value == "1";
         else if (key == "ZoomModifier")
         {
             if (value == "Alt")
@@ -161,6 +164,11 @@ bool AccessibilitySettings::ReduceTransparency() noexcept
 bool AccessibilitySettings::OnlyNewDamage() noexcept
 {
     return s && s->settings.onlyNewDamage;
+}
+
+bool AccessibilitySettings::DebugShortcuts() noexcept
+{
+    return !s || s->settings.debugShortcuts;
 }
 
 bool AccessibilitySettings::ScrollZoom() noexcept

@@ -1,5 +1,6 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <Louvre/LCompositor.h>
+#include <Core/AccessibilitySettings.h>
 #include <Core/Crystals.h>
 #include <Core/Events/CZKeyboardKeyEvent.h>
 #include <Core/CZCore.h>
@@ -21,8 +22,33 @@
 #include <Effects/WindowSwitcher.h>
 #include <Core/SessionLock.h>
 #include <Capture/CaptureUI.h>
+#include <Capture/CaptureRequest.h>
 #include <Capture/FloatingThumbnail.h>
 #include <Core/ShellBus.h>
+
+// Louvre's shortcuts for development: Ctrl+Shift+Esc (quits), Ctrl+Shift+T (rotates the screen) and
+// F1 (foot). On the release, see LKeyboard::keyEvent()
+static bool IsDebugShortcut(const LKeyboard &keyboard, const CZKeyboardKeyEvent &e) noexcept
+{
+    const bool lCtrl { keyboard.isKeyCodePressed(KEY_LEFTCTRL) }, lShift { keyboard.isKeyCodePressed(KEY_LEFTSHIFT) };
+
+    if (e.isPressed)
+        return false;
+
+    if (e.code == KEY_ESC || e.code == KEY_T)
+        return lCtrl && lShift;
+
+    return e.code == KEY_F1 && !lCtrl && !lShift && !keyboard.isKeyCodePressed(KEY_RIGHTCTRL) && !keyboard.isKeyCodePressed(KEY_LEFTALT);
+}
+
+// Louvre's default, without those shortcuts when they're turned off in System Settings
+void Keyboard::defaultKeyEvent(const CZKeyboardKeyEvent &e)
+{
+    if (!AccessibilitySettings::DebugShortcuts() && IsDebugShortcut(*this, e))
+        sendKeyEvent(e);
+    else
+        LKeyboard::keyEvent(e);
+}
 
 void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
 {
@@ -34,9 +60,13 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
     if (SessionLockManager::IsLocked())
     {
         WindowSwitcher::Cancel();
-        LKeyboard::keyEvent(e);
+        defaultKeyEvent(e);
         return;
     }
+
+    // An app asks to capture the screen: every key while the question is shown (see CaptureRequest)
+    if (CaptureRequest::KeyEvent(e))
+        return;
 
     // Screenshots and screen recordings (⇧⌘3, ⇧⌘4, ⇧⌘5, ⌃⌘Esc, Print Screen; Super is ⌘), and
     // their interface while shown: never sent to clients (see CaptureUI)
@@ -143,10 +173,10 @@ void Keyboard::keyEvent(const CZKeyboardKeyEvent &e)
         return;
     }
 
-    LKeyboard::keyEvent(e);
+    defaultKeyEvent(e);
     SSD::KeyEvent(e.code); // Alt: the green buttons maximize instead
 
-    if (isKeyCodePressed(KEY_LEFTMETA) && e.code == KEY_M && e.isPressed == false && cursor()->output())
+    if (AccessibilitySettings::DebugShortcuts() && isKeyCodePressed(KEY_LEFTMETA) && e.code == KEY_M && e.isPressed == false && cursor()->output())
     {
         auto *o { cursor()->output() };
         std::shared_ptr<LOutputMode> mode {};

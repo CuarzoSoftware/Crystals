@@ -387,6 +387,11 @@ void ScreenRecorder::Stop() noexcept
     CaptureUI::RecordingChanged();
 }
 
+bool ScreenRecorder::IsRecorder(pid_t pid) noexcept
+{
+    return s_rec && s_rec->pid > 0 && s_rec->pid == pid;
+}
+
 bool ScreenRecorder::Active() noexcept
 {
     return s_rec != nullptr;

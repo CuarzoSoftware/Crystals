@@ -2,6 +2,9 @@
 #define CLIENT_H
 
 #include <optional>
+#include <vector>
+#include <CZ/Core/CZWeak.h>
+#include <Louvre/Roles/LToplevelRole.h>
 #include <Louvre/LClient.h>
 #include <string>
 
@@ -31,6 +34,27 @@ public:
      * known to be so some time after the first call.
      */
     bool checkResponding() noexcept;
+
+    /// What the user let it capture until now (see CaptureManager).
+    struct CapturePermission
+    {
+        bool screens { false }; ///< All of them, and the windows
+        std::vector<CZ::CZWeak<CZ::LToplevelRole>> windows {};
+        CZ::UInt32 denials { 0 };
+
+        /// @param window `nullptr` for a screen.
+        bool covers(const CZ::LToplevelRole *window) const noexcept
+        {
+            if (screens)
+                return true;
+
+            for (const auto &w : windows)
+                if (w && w.get() == window)
+                    return true;
+
+            return false;
+        }
+    } capturePermission;
 
     void pong(CZ::UInt32 serial) override;
 

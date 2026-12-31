@@ -15,6 +15,7 @@
 #include <Core/SessionLock.h>
 #include <Core/Workspaces.h>
 #include <Capture/CaptureUI.h>
+#include <Capture/CaptureRequest.h>
 #include <Effects/Expose.h>
 #include <linux/input-event-codes.h>
 #include <algorithm>
@@ -51,7 +52,7 @@ SkPoint Touch::center() const noexcept
 
 bool Touch::canSwipe() const noexcept
 {
-    if (m_fingers.size() != SwipeFingers || SessionLockManager::IsLocked() || CaptureUI::Active())
+    if (m_fingers.size() != SwipeFingers || SessionLockManager::IsLocked() || CaptureUI::Active() || CaptureRequest::Active())
         return false;
 
     // Something is being dragged with one of them

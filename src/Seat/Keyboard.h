@@ -11,6 +11,9 @@ public:
 
     void keyEvent(const CZKeyboardKeyEvent &e) override;
     void focusChanged() override;
+
+private:
+    void defaultKeyEvent(const CZKeyboardKeyEvent &e);
 };
 
 #endif // KEYBOARD_H

@@ -20,6 +20,8 @@
  *   opaque too.
  * - OnlyNewDamage (false by default): for debugging, each frame is cleared to black and only what
  *   changed since the previous one is rendered (see Output::paintGL()).
+ * - DebugShortcuts (true by default): the shortcuts for development (Ctrl+Shift+Esc, Ctrl+Shift+T,
+ *   Super+M and F1, see Keyboard). Turned off, apps get those keys and nothing else happens.
  */
 class AccessibilitySettings
 {
@@ -34,6 +36,7 @@ public:
     static Modifier ZoomModifier() noexcept;
     static bool ReduceTransparency() noexcept;
     static bool OnlyNewDamage() noexcept;
+    static bool DebugShortcuts() noexcept;
 };
 
 #endif // ACCESSIBILITYSETTINGS_H

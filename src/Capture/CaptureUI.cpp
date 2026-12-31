@@ -1,4 +1,5 @@
 #include <Capture/CaptureUI.h>
+#include <Capture/CaptureRequest.h>
 #include <Capture/CaptureMenu.h>
 #include <Capture/CaptureSettings.h>
 #include <Capture/CanvasNode.h>
@@ -1838,6 +1839,7 @@ void CaptureUI::Begin(Options options) noexcept
     s_ui.reset();
     s_ui = std::make_unique<UI>(std::move(options));
     s_ui->begin();
+    CaptureRequest::Raise(); // It takes the pointer and the keyboard first
 }
 
 void CaptureUI::Cancel() noexcept

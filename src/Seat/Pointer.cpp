@@ -30,6 +30,7 @@
 #include <Effects/WindowSwitcher.h>
 #include <Effects/Zoom.h>
 #include <Capture/CaptureUI.h>
+#include <Capture/CaptureRequest.h>
 #include <Capture/FloatingThumbnail.h>
 #include <Capture/ScreenRecorder.h>
 #include <Capture/MainQueue.h>
@@ -122,7 +123,7 @@ static Target CurrentTarget(const LSurface *focus) noexcept
 
 bool Pointer::HandledAt(const SkPoint &pos) noexcept
 {
-    return CaptureUI::Active() || Expose::Active() || ShowDesktop::Active() || WindowSwitcher::Active() ||
+    return CaptureRequest::Active() || CaptureUI::Active() || Expose::Active() || ShowDesktop::Active() || WindowSwitcher::Active() ||
         SSD::ButtonPressed() || SSD::HitAt(pos).ssd ||
         (FloatingThumbnail::Shown() && FloatingThumbnail::PointerMove(pos));
 }
@@ -182,7 +183,7 @@ void Pointer::scheduleRefresh() noexcept
 
 void Pointer::refresh() noexcept
 {
-    if (CaptureUI::Active() || held())
+    if (CaptureRequest::Active() || CaptureUI::Active() || held())
         return;
 
     // A pen over an app that supports tablets
@@ -234,6 +235,17 @@ void Pointer::pointerMoveEvent(const CZPointerMoveEvent &e)
         if (!focus())
             SetShape(CZCursorShape::Default);
 
+        return;
+    }
+
+    // An app asks to capture the screen: the question takes the pointer (see CaptureRequest)
+    if (CaptureRequest::TakesPointer())
+    {
+        cursor()->move(e.delta.x(), e.delta.y());
+        setFocus(nullptr);
+        SetShape(CZCursorShape::Default);
+        CaptureRequest::PointerMove();
+        cursor()->repaintOutputs(true);
         return;
     }
 
@@ -432,6 +444,10 @@ void Pointer::pointerButtonEvent(const CZPointerButtonEvent &e)
     // Shown in screen recordings
     ScreenRecorder::PointerButton(e.pressed);
 
+    // The question about an app that asks to capture the screen
+    if (CaptureRequest::PointerButton(e))
+        return;
+
     // The screenshot interface, the floating thumbnail
     if (CaptureUI::PointerButton(e))
         return;
@@ -548,7 +564,7 @@ void Pointer::surfaceClicked(LSurface *surface, UInt32 button, bool pressed) noe
 void Pointer::pointerScrollEvent(const CZPointerScrollEvent &e)
 {
     // The screenshot interface takes the pointer
-    if (CaptureUI::Active())
+    if (CaptureRequest::Active() || CaptureUI::Active())
         return;
 
     // Holding the modifier chosen for zooming (see Zoom)

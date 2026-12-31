@@ -62,6 +62,7 @@
 #include <Capture/MainQueue.h>
 #include <Capture/CaptureBus.h>
 #include <Capture/CaptureUI.h>
+#include <Capture/CaptureRequest.h>
 #include <Capture/FloatingThumbnail.h>
 #include <Capture/ScreenRecorder.h>
 
@@ -105,6 +106,7 @@ void Crystals::initialized() noexcept
     DisplaySettings::Init(); // Oversampling (the outputs initialized later get it in Output::initializeGL())
     SoundSettings::PlayStartup();
     ShellBus::Init();
+    CaptureManager::Init(); // Before any client
     CaptureBus::Init(); // Screenshots (cz-screencapture), on ShellBus' connection
     KeyboardSettings::Init();
     SleepLock::Init();          // Locks the session when the computer sleeps (System Settings › Lock Screen)
@@ -477,6 +479,7 @@ void Crystals::activateDesk() noexcept
 void Crystals::uninitialized() noexcept
 {
     Volume::Clear();
+    CaptureRequest::Clear();
     CaptureUI::Clear();
     ScreenRecorder::Clear();    // The movie is saved first
     FloatingThumbnail::Clear(); // Its screenshot too

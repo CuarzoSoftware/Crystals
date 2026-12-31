@@ -22,6 +22,11 @@ executable(
     'cz-crystals',
     sources : run_command('find', './src', '-type', 'f', '-name', '*[.cpp,.c]', check : false).stdout().strip().split('\n'),
     include_directories: ['./src'],
+    # The desktop's own programs, which can capture the screen (see src/Core/CaptureManager.h)
+    cpp_args: [
+        '-DCRYSTALS_BINDIR="' + get_option('prefix') / get_option('bindir') + '"',
+        '-DCRYSTALS_LIBEXECDIR="' + get_option('prefix') / get_option('libexecdir') + '"',
+    ],
     dependencies : [
         wayland_server_dep,
         libinput_dep,

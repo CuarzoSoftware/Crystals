@@ -6,6 +6,7 @@
 #include <CZ/skia/core/SkRect.h>
 #include <filesystem>
 #include <functional>
+#include <sys/types.h>
 #include <string>
 
 class Output;
@@ -54,6 +55,9 @@ namespace ScreenRecorder
     void Stop() noexcept;
 
     bool Active() noexcept;
+
+    /// Whether @p pid is the cz-screenrecord started here (see CaptureManager).
+    bool IsRecorder(pid_t pid) noexcept;
 
     /// Called with every pointer button event (clicks are shown).
     void PointerButton(bool pressed) noexcept;

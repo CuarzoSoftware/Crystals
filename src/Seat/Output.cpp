@@ -16,6 +16,7 @@
 #include <Roles/Surface.h>
 #include <Effects/SurfaceBlurManager.h>
 #include <Core/CaptureManager.h>
+#include <Capture/CaptureRequest.h>
 #include <Scene/Scene.h>
 #include <Scene/SurfaceView.h>
 #include <Louvre/Roles/LLayerRole.h>
@@ -55,6 +56,7 @@ Output::Resources::Resources(Output &output) noexcept : output(output)
 
 void Output::initializeGL()
 {
+    CaptureRequest::OutputsChanged();
     res = std::make_unique<Resources>(*this);
     blackout = std::make_unique<ResizeBlackout>(*this);
     initLayers();
@@ -306,6 +308,7 @@ void Output::paintGL()
 
 void Output::moveGL()
 {
+    CaptureRequest::OutputsChanged();
     updateLayers();
     repaint();
     m_lastRect = rect();
@@ -314,6 +317,7 @@ void Output::moveGL()
 
 void Output::resizeGL()
 {
+    CaptureRequest::OutputsChanged();
     Workspaces::ScheduleReachable();
 
     // Resized (e.g. rotated, another mode): the outputs right of / below it keep touching it, so
@@ -392,6 +396,7 @@ void Output::availableGeometryChanged()
 
 void Output::uninitializeGL()
 {
+    CaptureRequest::OutputsChanged();
     ScreenRecorder::OutputRemoved(*this);
     blackout.reset();
     res.reset();
